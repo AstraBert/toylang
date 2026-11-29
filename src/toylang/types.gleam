@@ -3,6 +3,13 @@ pub type ToyType {
   FloatType
 }
 
+pub fn type_to_string(tp: ToyType) -> String {
+  case tp {
+    IntType -> "Int"
+    FloatType -> "Float"
+  }
+}
+
 pub type Option(a) {
   Some(a)
   None

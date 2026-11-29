@@ -1,219 +1,295 @@
-// import gleam/dict
-// import gleam/float
-// import gleam/int
-// import gleam/list
-// import gleam/result
-// import toylang/parser
+import gleam/dict
+import gleam/float
+import gleam/int
+import gleam/list
+import gleam/result
+import toylang/parser
+import toylang/types
 
-// /// Value of a ToyLang expression,
-// /// determined at runtime
-// pub type RunValue {
-//   IntValue(Int)
-//   FloatValue(Float)
-// }
+/// Value of a ToyLang expression,
+/// determined at runtime
+pub type RunValue {
+  IntValue(Int)
+  FloatValue(Float)
+}
 
-// pub type Env =
-//   dict.Dict(String, RunValue)
+pub type Env =
+  dict.Dict(String, RunValue)
 
-// pub type EvalError {
-//   EvalError(message: String)
-// }
+pub type Functions =
+  dict.Dict(String, #(List(parser.FunctionParam), parser.FunctionBody))
 
-// pub fn to_string(val: RunValue) -> String {
-//   case val {
-//     IntValue(v) -> int.to_string(v)
-//     FloatValue(f) -> float.to_string(f)
-//   }
-// }
+pub type EvalError {
+  EvalError(message: String)
+}
 
-// fn to_float(val: RunValue) -> Float {
-//   case val {
-//     IntValue(v) -> int.to_float(v)
-//     FloatValue(f) -> f
-//   }
-// }
+pub fn to_type(val: RunValue) -> types.ToyType {
+  case val {
+    IntValue(_) -> types.IntType
+    FloatValue(_) -> types.FloatType
+  }
+}
 
-// fn cast_to_float(val: RunValue) -> RunValue {
-//   case val {
-//     IntValue(v) -> FloatValue(int.to_float(v))
-//     _ -> val
-//   }
-// }
+pub fn to_string(val: RunValue) -> String {
+  case val {
+    IntValue(v) -> int.to_string(v)
+    FloatValue(f) -> float.to_string(f)
+  }
+}
 
-// fn arithmetic(
-//   l: RunValue,
-//   r: RunValue,
-//   int_fn: fn(Int, Int) -> Result(Int, EvalError),
-//   float_fn: fn(Float, Float) -> Result(Float, EvalError),
-// ) -> Result(RunValue, EvalError) {
-//   case l, r {
-//     IntValue(a), IntValue(b) -> {
-//       use num <- result.try(int_fn(a, b))
-//       Ok(IntValue(num))
-//     }
-//     _, _ -> {
-//       let fl = to_float(l)
-//       let fr = to_float(r)
-//       use num <- result.try(float_fn(fl, fr))
-//       Ok(FloatValue(num))
-//     }
-//   }
-// }
+fn to_float(val: RunValue) -> Float {
+  case val {
+    IntValue(v) -> int.to_float(v)
+    FloatValue(f) -> f
+  }
+}
 
-// // assumes exp >= 0
-// fn integer_power(base: Int, exp: Int) -> Int {
-//   case exp == 0 {
-//     True -> 1
-//     False -> base * integer_power(base, exp - 1)
-//   }
-// }
+fn cast_to_float(val: RunValue) -> RunValue {
+  case val {
+    IntValue(v) -> FloatValue(int.to_float(v))
+    _ -> val
+  }
+}
 
-// pub fn apply(
-//   op: parser.BinaryOp,
-//   left: RunValue,
-//   right: RunValue,
-// ) -> Result(RunValue, EvalError) {
-//   case op {
-//     parser.Add ->
-//       arithmetic(left, right, fn(a, b) { Ok(a + b) }, fn(a, b) {
-//         Ok(float.add(a, b))
-//       })
-//     parser.Sub ->
-//       arithmetic(left, right, fn(a, b) { Ok(a - b) }, fn(a, b) {
-//         Ok(float.subtract(a, b))
-//       })
-//     parser.Mul ->
-//       arithmetic(left, right, fn(a, b) { Ok(a * b) }, fn(a, b) {
-//         Ok(float.multiply(a, b))
-//       })
-//     parser.Div ->
-//       arithmetic(
-//         cast_to_float(left),
-//         cast_to_float(right),
-//         fn(a, b) {
-//           int.divide(a, b)
-//           |> result.replace_error(EvalError("Division by zero error"))
-//         },
-//         fn(a, b) {
-//           float.divide(a, b)
-//           |> result.replace_error(EvalError("Division by zero error"))
-//         },
-//       )
-//     parser.FloorDiv ->
-//       arithmetic(
-//         left,
-//         right,
-//         fn(a, b) {
-//           int.floor_divide(a, b)
-//           |> result.replace_error(EvalError("Floor division by zero error"))
-//         },
-//         fn(a, b) {
-//           use res <- result.try(
-//             float.divide(a, b)
-//             |> result.replace_error(EvalError("Floor division by zero error")),
-//           )
-//           Ok(float.floor(res))
-//         },
-//       )
-//     parser.Mod ->
-//       arithmetic(
-//         left,
-//         right,
-//         fn(a, b) {
-//           int.modulo(a, b)
-//           |> result.replace_error(EvalError("Modulo by zero error"))
-//         },
-//         fn(a, b) {
-//           float.modulo(a, b)
-//           |> result.replace_error(EvalError("Modulo by zero error"))
-//         },
-//       )
-//     parser.Pow -> {
-//       case left, right {
-//         IntValue(base), IntValue(exp) -> {
-//           case exp >= 0 {
-//             True -> Ok(IntValue(integer_power(base, exp)))
-//             False -> {
-//               use res <- result.try(
-//                 float.power(int.to_float(base), int.to_float(exp))
-//                 |> result.replace_error(EvalError(
-//                   "Attempted to use negative exponent with base 0",
-//                 )),
-//               )
-//               Ok(FloatValue(res))
-//             }
-//           }
-//         }
-//         _, _ -> {
-//           let fl = to_float(left)
-//           let fr = to_float(right)
-//           use res <- result.try(
-//             float.power(fl, fr)
-//             |> result.replace_error(EvalError(
-//               "Attempted to use negative exponent with base 0",
-//             )),
-//           )
-//           Ok(FloatValue(res))
-//         }
-//       }
-//     }
-//   }
-// }
+fn arithmetic(
+  l: RunValue,
+  r: RunValue,
+  int_fn: fn(Int, Int) -> Result(Int, EvalError),
+  float_fn: fn(Float, Float) -> Result(Float, EvalError),
+) -> Result(RunValue, EvalError) {
+  case l, r {
+    IntValue(a), IntValue(b) -> {
+      use num <- result.try(int_fn(a, b))
+      Ok(IntValue(num))
+    }
+    _, _ -> {
+      let fl = to_float(l)
+      let fr = to_float(r)
+      use num <- result.try(float_fn(fl, fr))
+      Ok(FloatValue(num))
+    }
+  }
+}
 
-// pub fn eval(expr: parser.Expr, env: Env) -> Result(RunValue, EvalError) {
-//   case expr {
-//     parser.Var(name, line, col) -> {
-//       case dict.get(env, name) {
-//         Ok(v) -> Ok(v)
-//         Error(_) ->
-//           Error(EvalError(
-//             "Undefined variable "
-//             <> name
-//             <> " at line "
-//             <> int.to_string(line)
-//             <> " (col "
-//             <> int.to_string(col)
-//             <> ")",
-//           ))
-//       }
-//     }
-//     parser.IntLit(i) -> Ok(IntValue(i))
-//     parser.FloatLit(f) -> Ok(FloatValue(f))
-//     parser.Neg(inner) -> {
-//       use v <- result.try(eval(inner, env))
-//       case v {
-//         IntValue(n) -> Ok(IntValue(-n))
-//         FloatValue(f) -> Ok(FloatValue(float.negate(f)))
-//       }
-//     }
-//     parser.BinOp(op, left, right) -> {
-//       use l <- result.try(eval(left, env))
-//       use r <- result.try(eval(right, env))
-//       apply(op, l, r)
-//     }
-//   }
-// }
+// assumes exp >= 0
+fn integer_power(base: Int, exp: Int) -> Int {
+  case exp == 0 {
+    True -> 1
+    False -> base * integer_power(base, exp - 1)
+  }
+}
 
-// pub fn eval_program(
-//   exprs: List(parser.Stmt),
-//   env: Env,
-//   values: List(RunValue),
-// ) -> Result(List(RunValue), EvalError) {
-//   case exprs {
-//     [] -> Ok(list.reverse(values))
-//     [first, ..rest] -> {
-//       case first {
-//         parser.ExprStmt(e) -> {
-//           use val <- result.try(eval(e, env))
-//           let values = [val, ..values]
-//           eval_program(rest, env, values)
-//         }
-//         parser.Let(name, e, _, _) -> {
-//           use val <- result.try(eval(e, env))
-//           let env = dict.insert(env, name, val)
-//           eval_program(rest, env, values)
-//         }
-//       }
-//     }
-//   }
-// }
+pub fn apply(
+  op: parser.BinaryOp,
+  left: RunValue,
+  right: RunValue,
+) -> Result(RunValue, EvalError) {
+  case op {
+    parser.Add ->
+      arithmetic(left, right, fn(a, b) { Ok(a + b) }, fn(a, b) {
+        Ok(float.add(a, b))
+      })
+    parser.Sub ->
+      arithmetic(left, right, fn(a, b) { Ok(a - b) }, fn(a, b) {
+        Ok(float.subtract(a, b))
+      })
+    parser.Mul ->
+      arithmetic(left, right, fn(a, b) { Ok(a * b) }, fn(a, b) {
+        Ok(float.multiply(a, b))
+      })
+    parser.Div ->
+      arithmetic(
+        cast_to_float(left),
+        cast_to_float(right),
+        fn(a, b) {
+          int.divide(a, b)
+          |> result.replace_error(EvalError("Division by zero error"))
+        },
+        fn(a, b) {
+          float.divide(a, b)
+          |> result.replace_error(EvalError("Division by zero error"))
+        },
+      )
+    parser.FloorDiv ->
+      arithmetic(
+        left,
+        right,
+        fn(a, b) {
+          int.floor_divide(a, b)
+          |> result.replace_error(EvalError("Floor division by zero error"))
+        },
+        fn(a, b) {
+          use res <- result.try(
+            float.divide(a, b)
+            |> result.replace_error(EvalError("Floor division by zero error")),
+          )
+          Ok(float.floor(res))
+        },
+      )
+    parser.Mod ->
+      arithmetic(
+        left,
+        right,
+        fn(a, b) {
+          int.modulo(a, b)
+          |> result.replace_error(EvalError("Modulo by zero error"))
+        },
+        fn(a, b) {
+          float.modulo(a, b)
+          |> result.replace_error(EvalError("Modulo by zero error"))
+        },
+      )
+    parser.Pow -> {
+      case left, right {
+        IntValue(base), IntValue(exp) -> {
+          case exp >= 0 {
+            True -> Ok(IntValue(integer_power(base, exp)))
+            False -> {
+              use res <- result.try(
+                float.power(int.to_float(base), int.to_float(exp))
+                |> result.replace_error(EvalError(
+                  "Attempted to use negative exponent with base 0",
+                )),
+              )
+              Ok(FloatValue(res))
+            }
+          }
+        }
+        _, _ -> {
+          let fl = to_float(left)
+          let fr = to_float(right)
+          use res <- result.try(
+            float.power(fl, fr)
+            |> result.replace_error(EvalError(
+              "Attempted to use negative exponent with base 0",
+            )),
+          )
+          Ok(FloatValue(res))
+        }
+      }
+    }
+  }
+}
+
+pub fn eval(
+  expr: parser.Expr,
+  env: Env,
+  funcs: Functions,
+) -> Result(RunValue, EvalError) {
+  case expr {
+    parser.Var(name, line, col) -> {
+      case dict.get(env, name) {
+        Ok(v) -> Ok(v)
+        Error(_) ->
+          Error(EvalError(
+            "Undefined variable "
+            <> name
+            <> " at line "
+            <> int.to_string(line)
+            <> " (col "
+            <> int.to_string(col)
+            <> ")",
+          ))
+      }
+    }
+    parser.IntLit(i) -> Ok(IntValue(i))
+    parser.FloatLit(f) -> Ok(FloatValue(f))
+    parser.Neg(inner) -> {
+      use v <- result.try(eval(inner, env, funcs))
+      case v {
+        IntValue(n) -> Ok(IntValue(-n))
+        FloatValue(f) -> Ok(FloatValue(float.negate(f)))
+      }
+    }
+    parser.BinOp(op, left, right) -> {
+      use l <- result.try(eval(left, env, funcs))
+      use r <- result.try(eval(right, env, funcs))
+      apply(op, l, r)
+    }
+    parser.Call(name, args, line, col) -> {
+      case dict.get(funcs, name) {
+        Ok(#(params, fn_body)) -> {
+          use evaluated <- result.try(
+            args |> list.try_map(fn(x) { eval(x, env, funcs) }),
+          )
+          let converted =
+            evaluated
+            |> list.zip(params)
+            |> list.map(fn(x) {
+              case
+                x.0 |> to_type == types.IntType
+                && x.1.annotation |> parser.type_annotation_to_type
+                == types.FloatType
+              {
+                True -> cast_to_float(x.0)
+                False -> x.0
+              }
+            })
+          let inner_env: Env =
+            dict.from_list(
+              converted
+              |> list.zip(params)
+              |> list.map(fn(x) { #(x.1.name, x.0) }),
+            )
+          eval_block(fn_body.lets, fn_body.final, inner_env, funcs)
+        }
+        Error(_) ->
+          Error(EvalError(
+            "Undefined function "
+            <> name
+            <> " at line "
+            <> int.to_string(line)
+            <> " (col "
+            <> int.to_string(col)
+            <> ")",
+          ))
+      }
+    }
+  }
+}
+
+fn eval_block(
+  lets: List(parser.Stmt),
+  final: parser.Expr,
+  env: Env,
+  funcs: Functions,
+) -> Result(RunValue, EvalError) {
+  case lets {
+    [] -> eval(final, env, funcs)
+    [first, ..rest] -> {
+      let assert parser.Let(name, expr, _, _) = first
+      use v <- result.try(eval(expr, env, funcs))
+      let env = dict.insert(env, name, v)
+      eval_block(rest, final, env, funcs)
+    }
+  }
+}
+
+pub fn eval_program(
+  exprs: List(parser.Stmt),
+  env: Env,
+  funcs: Functions,
+  values: List(RunValue),
+) -> Result(List(RunValue), EvalError) {
+  case exprs {
+    [] -> Ok(list.reverse(values))
+    [first, ..rest] -> {
+      case first {
+        parser.ExprStmt(e) -> {
+          use val <- result.try(eval(e, env, funcs))
+          let values = [val, ..values]
+          eval_program(rest, env, funcs, values)
+        }
+        parser.Let(name, e, _, _) -> {
+          use val <- result.try(eval(e, env, funcs))
+          let env = dict.insert(env, name, val)
+          eval_program(rest, env, funcs, values)
+        }
+        parser.FuncDef(name, params, body, _, _) -> {
+          let funcs = dict.insert(funcs, name, #(params, body))
+          eval_program(rest, env, funcs, values)
+        }
+      }
+    }
+  }
+}

@@ -76,6 +76,20 @@ fn type_annotation_from_string(
   }
 }
 
+pub fn type_annotation_to_type(tp: TypeAnnotation) -> types.ToyType {
+  case tp {
+    IntAnn -> types.IntType
+    FloatAnn -> types.FloatType
+  }
+}
+
+pub fn type_annotation_to_string(tp: TypeAnnotation) -> String {
+  case tp {
+    IntAnn -> "Int"
+    FloatAnn -> "Float"
+  }
+}
+
 pub fn parse_power(
   tokens: List(lexer.Token),
 ) -> Result(#(Expr, List(lexer.Token)), ParseError) {

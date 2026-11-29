@@ -2,6 +2,7 @@ let area = fn[w: Int, h: Float] {
     let a = w * h
     a
 }
+let x = 5
 area[x, 2]                    # prints 10.0
 
 let double = fn[n: Int] { n * 2 }
