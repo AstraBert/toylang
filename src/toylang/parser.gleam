@@ -1,6 +1,7 @@
 import gleam/list
 import gleam/result
 import toylang/lexer
+import toylang/types
 
 /// Supported binary operation
 /// for ToyLang
@@ -12,6 +13,19 @@ pub type BinaryOp {
   FloorDiv
   Pow
   Mod
+}
+
+pub type TypeAnnotation {
+  IntAnn
+  FloatAnn
+}
+
+pub type FunctionParam {
+  FunctionParam(name: String, annotation: TypeAnnotation)
+}
+
+pub type FunctionBody {
+  FunctionBody(lets: List(Stmt), final: Expr)
 }
 
 /// AST for ToyLang
@@ -26,6 +40,8 @@ pub type Expr {
   BinOp(BinaryOp, Expr, Expr)
   /// Variable declaration (name, line, col)
   Var(String, Int, Int)
+  /// Function call (name, arguments, line, col)
+  Call(String, List(Expr), Int, Int)
 }
 
 pub type Stmt {
@@ -33,12 +49,31 @@ pub type Stmt {
   ExprStmt(Expr)
   /// A variable assignment statement (name, expression, line, column)
   Let(String, Expr, Int, Int)
+  /// A function declaration statement (name, parameters, body, line, column)
+  FuncDef(String, List(FunctionParam), FunctionBody, Int, Int)
 }
 
 /// Parsing error
 pub type ParseError {
   Parsing(message: String, line: Int, col: Int)
   Empty
+}
+
+fn type_annotation_from_string(
+  s: String,
+  line: Int,
+  col: Int,
+) -> Result(TypeAnnotation, ParseError) {
+  case s {
+    "Int" -> Ok(IntAnn)
+    "Float" -> Ok(FloatAnn)
+    _ ->
+      Error(Parsing(
+        message: "Unknown type annotation: " <> s,
+        line: line,
+        col: col,
+      ))
+  }
 }
 
 pub fn parse_power(
@@ -66,6 +101,23 @@ pub fn parse_unary(
   }
 }
 
+pub fn parse_call_args(
+  tokens: List(lexer.Token),
+  args: List(Expr),
+) -> Result(#(List(Expr), List(lexer.Token), Int, Int), ParseError) {
+  case tokens {
+    [lexer.Token(kind: lexer.RSquare, line: l, col: c), ..rest] ->
+      Ok(#(args, rest, l, c))
+    [lexer.Token(kind: lexer.Comma, line: _, col: _), ..rest] ->
+      parse_call_args(rest, args)
+    _ -> {
+      use #(expr, more) <- result.try(parse_expr(tokens))
+      let args = args |> list.append([expr])
+      parse_call_args(more, args)
+    }
+  }
+}
+
 pub fn parse_atom(
   tokens: List(lexer.Token),
 ) -> Result(#(Expr, List(lexer.Token)), ParseError) {
@@ -73,7 +125,17 @@ pub fn parse_atom(
     [] -> Error(Empty)
     [first, ..rest] -> {
       case first.kind {
-        lexer.Ident(n) -> Ok(#(Var(n, first.line, first.col), rest))
+        lexer.Ident(n) -> {
+          case rest {
+            [lexer.Token(kind: lexer.LSquare, line: _, col: _), ..other] -> {
+              use #(args, more, line, col) <- result.try(
+                parse_call_args(other, []),
+              )
+              Ok(#(Call(n, args, line, col), more))
+            }
+            _ -> Ok(#(Var(n, first.line, first.col), rest))
+          }
+        }
         lexer.IntNum(n) -> Ok(#(IntLit(n), rest))
         lexer.FloatNum(n) -> Ok(#(FloatLit(n), rest))
         lexer.LParen -> {
@@ -153,8 +215,21 @@ pub fn parse_stmt(
         lexer.Let -> {
           use #(name, line, col, other) <- result.try(expect_ident(rest))
           use more_rest <- result.try(expect_eq(other))
-          use #(expr, final_rest) <- result.try(parse_expr(more_rest))
-          Ok(#(Let(name, expr, line, col), final_rest))
+          case more_rest {
+            [lexer.Token(kind: lexer.Fn, line: l, col: c), ..fn_rest] -> {
+              use #(fn_def, rest_rest) <- result.try(parse_func_def_after_name(
+                name,
+                l,
+                c,
+                fn_rest,
+              ))
+              Ok(#(fn_def, rest_rest))
+            }
+            _ -> {
+              use #(expr, final_rest) <- result.try(parse_expr(more_rest))
+              Ok(#(Let(name, expr, line, col), final_rest))
+            }
+          }
         }
         _ -> {
           use #(expr, more) <- result.try(parse_expr(tokens))
@@ -162,6 +237,148 @@ pub fn parse_stmt(
         }
       }
     }
+  }
+}
+
+pub fn parse_func_def_after_name(
+  name: String,
+  line: Int,
+  col: Int,
+  tokens: List(lexer.Token),
+) -> Result(#(Stmt, List(lexer.Token)), ParseError) {
+  case tokens {
+    [lexer.Token(kind: lexer.LSquare, line: _, col: _), ..rest] -> {
+      case rest {
+        [lexer.Token(kind: lexer.RSquare, line: _, col: _), ..other] -> {
+          case other {
+            [lexer.Token(kind: lexer.LBrace, line: _, col: _), ..more] -> {
+              use #(lets, final, more_more) <- result.try(parse_block(more, []))
+              Ok(#(
+                FuncDef(
+                  name,
+                  [],
+                  FunctionBody(lets, types.unsafe_unwrap_option(final)),
+                  line,
+                  col,
+                ),
+                more_more,
+              ))
+            }
+            [first, ..] ->
+              Error(Parsing(
+                message: "Expecting '{' for function body definition, found "
+                  <> first.kind |> lexer.to_string,
+                line: first.line,
+                col: first.col,
+              ))
+            [] -> Error(Empty)
+          }
+        }
+        _ -> {
+          use #(params, other) <- result.try(parse_parameters(rest, []))
+          case other {
+            [lexer.Token(kind: lexer.LBrace, line: _, col: _), ..more] -> {
+              use #(lets, final, more_more) <- result.try(parse_block(more, []))
+              Ok(#(
+                FuncDef(
+                  name,
+                  params,
+                  FunctionBody(lets, types.unsafe_unwrap_option(final)),
+                  line,
+                  col,
+                ),
+                more_more,
+              ))
+            }
+            [first, ..] ->
+              Error(Parsing(
+                message: "Expecting '{' for function body definition, found "
+                  <> first.kind |> lexer.to_string,
+                line: first.line,
+                col: first.col,
+              ))
+            [] -> Error(Empty)
+          }
+        }
+      }
+    }
+    [first, ..] ->
+      Error(Parsing(
+        message: "Unexpected token after function definition: "
+          <> lexer.to_string(first.kind),
+        line: first.line,
+        col: first.col,
+      ))
+    [] -> Error(Empty)
+  }
+}
+
+pub fn parse_block(
+  tokens: List(lexer.Token),
+  lets: List(Stmt),
+) -> Result(#(List(Stmt), types.Option(Expr), List(lexer.Token)), ParseError) {
+  case tokens {
+    [lexer.Token(kind: lexer.Newline, line: _, col: _), ..rest] -> {
+      parse_block(rest, lets)
+    }
+    [lexer.Token(kind: lexer.Let, line: _, col: _), ..] -> {
+      use #(stmt, more) <- result.try(parse_stmt(tokens))
+      let lets = lets |> list.append([stmt])
+      parse_block(more, lets)
+    }
+    [_, ..] -> {
+      use #(expr, more) <- result.try(parse_expr(tokens))
+      let #(_, new_tokens) =
+        more |> list.split_while(fn(x) { x.kind == lexer.Newline })
+      case new_tokens {
+        [lexer.Token(kind: lexer.RBrace, line: _, col: _), ..final_tokens] -> {
+          Ok(#(lets, types.Some(expr), final_tokens))
+        }
+        [first, ..] ->
+          Error(Parsing(
+            "Expecting '}' to close the function body, found "
+              <> first.kind |> lexer.to_string,
+            line: first.line,
+            col: first.col,
+          ))
+        [] -> Error(Empty)
+      }
+    }
+    [] -> Error(Empty)
+  }
+}
+
+pub fn parse_parameters(
+  tokens: List(lexer.Token),
+  params: List(FunctionParam),
+) -> Result(#(List(FunctionParam), List(lexer.Token)), ParseError) {
+  case tokens {
+    [lexer.Token(kind: lexer.RSquare, line: _, col: _), ..rest] -> {
+      Ok(#(params, rest))
+    }
+    [
+      lexer.Token(kind: lexer.Ident(x), line: _, col: _),
+      lexer.Token(kind: lexer.Colon, line: _, col: _),
+      lexer.Token(kind: lexer.Ident(ann), line: annline, col: anncol),
+      ..rest
+    ] -> {
+      use annotation <- result.try(type_annotation_from_string(
+        ann,
+        annline,
+        anncol,
+      ))
+      let params = params |> list.append([FunctionParam(x, annotation)])
+      parse_parameters(rest, params)
+    }
+    [lexer.Token(kind: lexer.Comma, line: _, col: _), ..rest] ->
+      parse_parameters(rest, params)
+    [first, ..] ->
+      Error(Parsing(
+        "Expecting a parameter name, found " <> first.kind |> lexer.to_string,
+        col: first.col,
+        line: first.line,
+      ))
+    [] -> Error(Empty)
   }
 }
 

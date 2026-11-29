@@ -1,5 +1,8 @@
 import gleam/list
-import toylang/lexer.{EOF, Eq, Ident, IntNum, Let, Newline, Plus, Star, StarStar}
+import toylang/lexer.{
+  Colon, Comma, EOF, Eq, FloatNum, Fn, Ident, IntNum, LBrace, LSquare, Let,
+  Newline, Plus, RBrace, RSquare, Star, StarStar,
+}
 
 // ---------- helpers (the only place that knows your function names) ----------
 
@@ -181,4 +184,40 @@ pub fn non_ascii_letter_is_rejected_test() {
 pub fn dot_after_a_name_is_an_error_test() {
   // "x.5": the name is fine, the dot at col 2 is unexpected
   assert error_position("x.5") == #(1, 2)
+}
+
+// ---------- functions ----------
+
+pub fn function_definition_test() {
+  assert kinds("let f = fn[a: Int, b: Int] { a * b }")
+    == [
+      Let,
+      Ident("f"),
+      Eq,
+      Fn,
+      LSquare,
+      Ident("a"),
+      Colon,
+      Ident("Int"),
+      Comma,
+      Ident("b"),
+      Colon,
+      Ident("Int"),
+      RSquare,
+      LBrace,
+      Ident("a"),
+      Star,
+      Ident("b"),
+      RBrace,
+      EOF,
+    ]
+}
+
+pub fn fn_keyword_should_be_exact_test() {
+  assert kinds("let f = fn2") == [Let, Ident("f"), Eq, Ident("fn2"), EOF]
+}
+
+pub fn fn_function_call_test() {
+  assert kinds("f[2, 3.3]")
+    == [Ident("f"), LSquare, IntNum(2), Comma, FloatNum(3.3), RSquare, EOF]
 }

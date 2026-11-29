@@ -96,6 +96,20 @@ pub type TokenKind {
   Newline
   /// End of input
   EOF
+  /// Function definition token
+  Fn
+  /// Comma for function parameters
+  Comma
+  /// Left curly bracket (start of function body definition, `{`)
+  LBrace
+  /// Right curly bracket (end of function body definition, `}`)
+  RBrace
+  /// Colon, for type annotations
+  Colon
+  /// Left square bracket (opens function params definition and function calls, `[`)
+  LSquare
+  /// Right square bracket (closes function params definition and function calls, `]`)
+  RSquare
 }
 
 pub fn to_string(kind: TokenKind) -> String {
@@ -116,6 +130,13 @@ pub fn to_string(kind: TokenKind) -> String {
     Eq -> "="
     Let -> "'let'"
     Ident(x) -> "variable '" <> x <> "'"
+    LBrace -> "{"
+    RBrace -> "}"
+    Fn -> "fn"
+    Comma -> ","
+    Colon -> ":"
+    LSquare -> "["
+    RSquare -> "]"
   }
 }
 
@@ -232,13 +253,19 @@ pub fn scan(
             }
           }
         }
-        "+" | "-" | "%" | "(" | ")" | "=" -> {
+        "+" | "-" | "%" | "(" | ")" | "=" | ":" | "{" | "}" | "," | "[" | "]" -> {
           let token = case first {
             "+" -> Token(kind: Plus, line: line, col: col)
             "-" -> Token(kind: Minus, line: line, col: col)
             "%" -> Token(kind: Percent, line: line, col: col)
             "(" -> Token(kind: LParen, line: line, col: col)
             "=" -> Token(kind: Eq, line: line, col: col)
+            ":" -> Token(kind: Colon, line: line, col: col)
+            "," -> Token(kind: Comma, line: line, col: col)
+            "{" -> Token(kind: LBrace, line: line, col: col)
+            "}" -> Token(kind: RBrace, line: line, col: col)
+            "[" -> Token(kind: LSquare, line: line, col: col)
+            "]" -> Token(kind: RSquare, line: line, col: col)
             _ -> Token(kind: RParen, line: line, col: col)
           }
           let tokens = [token, ..tokens]
@@ -280,15 +307,17 @@ pub fn read_word(
     |> list.split_while(fn(x) { is_digit(x) || is_letter_or_underscore(x) })
   case is_valid_variable_name(word) {
     True -> {
-      case word == ["l", "e", "t"] {
-        False ->
+      case word {
+        ["l", "e", "t"] ->
+          Ok(#(Token(kind: Let, line: line, col: col), rest, list.length(word)))
+        ["f", "n"] ->
+          Ok(#(Token(kind: Fn, line: line, col: col), rest, list.length(word)))
+        _ ->
           Ok(#(
             Token(kind: Ident(word |> string.concat), line: line, col: col),
             rest,
             list.length(word),
           ))
-        True ->
-          Ok(#(Token(kind: Let, line: line, col: col), rest, list.length(word)))
       }
     }
     False ->
