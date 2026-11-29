@@ -6,3 +6,4 @@ toylang
 !src/toylang/
 *.ssa
 *.toyx
+playground/build/dev/javascript/
