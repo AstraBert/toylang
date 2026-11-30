@@ -302,13 +302,14 @@ pub fn compile_expr(
 fn compile_program_to_lines(
   exprs: List(parser.Stmt),
   lines: List(String),
+  function_lines: List(String),
   n: Int,
   var_env: VarEnv,
   func_env: FuncEnv,
-) -> Result(List(String), CompileError) {
+) -> Result(#(List(String), List(String)), CompileError) {
   case exprs {
     [] -> {
-      Ok(lines |> list.append(["ret 0", "}", "\n"]))
+      Ok(#(lines |> list.append(["ret 0", "}", "\n"]), function_lines))
     }
     [first, ..rest] -> {
       case first {
@@ -333,7 +334,14 @@ fn compile_program_to_lines(
             <> ")"
           let lines =
             lines |> list.append(expr_lines) |> list.append([print_line])
-          compile_program_to_lines(rest, lines, n1, var_env, func_env)
+          compile_program_to_lines(
+            rest,
+            lines,
+            function_lines,
+            n1,
+            var_env,
+            func_env,
+          )
         }
         parser.Let(name, e, _, _) -> {
           // no print line for variable declarations
@@ -345,14 +353,122 @@ fn compile_program_to_lines(
           ))
           let lines = lines |> list.append(expr_lines)
           let var_env = dict.insert(var_env, name, #(t, ty))
-          compile_program_to_lines(rest, lines, n1, var_env, func_env)
+          compile_program_to_lines(
+            rest,
+            lines,
+            function_lines,
+            n1,
+            var_env,
+            func_env,
+          )
         }
-        parser.FuncDef(_, _, _, _, _) -> {
-          todo
+        parser.FuncDef(name, params, body, _, _) -> {
+          use #(func_lines, ret_type) <- result.try(compile_func(
+            name,
+            params,
+            body,
+            func_env,
+          ))
+          let function_lines = function_lines |> list.append(func_lines)
+          let func_env = dict.insert(func_env, name, #(params, ret_type))
+          compile_program_to_lines(
+            rest,
+            lines,
+            function_lines,
+            n,
+            var_env,
+            func_env,
+          )
         }
       }
     }
   }
+}
+
+pub fn compile_block(
+  lets: List(parser.Stmt),
+  final: parser.Expr,
+  n: Int,
+  temps: List(String),
+  lines: List(String),
+  ret_types: List(types.ToyType),
+  env: VarEnv,
+  funcs: FuncEnv,
+) -> Result(
+  #(List(String), Int, List(String), List(types.ToyType)),
+  CompileError,
+) {
+  case lets {
+    [] -> {
+      use #(final_lines, final_temp, final_ret_type, final_n) <- result.try(
+        compile_expr(final, n, env, funcs),
+      )
+      let lines = lines |> list.append(final_lines)
+      let temps = temps |> list.append([final_temp])
+      let ret_types = ret_types |> list.append([final_ret_type])
+      Ok(#(lines, final_n, temps, ret_types))
+    }
+    [first, ..rest] -> {
+      let assert parser.Let(name, expr, _, _) = first
+      use #(new_lines, new_temp, new_ret_type, new_n) <- result.try(
+        compile_expr(expr, n, env, funcs),
+      )
+      let env = dict.insert(env, name, #(new_temp, new_ret_type))
+      let lines = lines |> list.append(new_lines)
+      let ret_types = ret_types |> list.append([new_ret_type])
+      let temps = temps |> list.append([new_temp])
+      compile_block(rest, final, new_n, temps, lines, ret_types, env, funcs)
+    }
+  }
+}
+
+pub fn compile_func(
+  name: String,
+  params: List(parser.FunctionParam),
+  body: parser.FunctionBody,
+  funcs: FuncEnv,
+) -> Result(#(List(String), types.ToyType), CompileError) {
+  let env: VarEnv =
+    dict.from_list(
+      params
+      |> list.map(fn(x) {
+        #(
+          x.name,
+          #("%p_" <> x.name, x.annotation |> parser.type_annotation_to_type),
+        )
+      }),
+    )
+  let n = 0
+  use #(all_lines, _, all_temps, all_ret_types) <- result.try(compile_block(
+    body.lets,
+    body.final,
+    n,
+    [],
+    [],
+    [],
+    env,
+    funcs,
+  ))
+  let assert Ok(final_type) = all_ret_types |> list.last
+  let assert Ok(final_temp) = all_temps |> list.last
+  let header =
+    "function "
+    <> to_qbe_type(final_type)
+    <> " $f_"
+    <> name
+    <> "("
+    <> params
+    |> list.map(fn(x) {
+      to_qbe_type(x.annotation |> parser.type_annotation_to_type)
+      <> " %p_"
+      <> x.name
+    })
+    |> string.join(", ")
+    <> ")"
+    <> "{"
+  let lines =
+    [header, "@start", ..all_lines] |> list.append(["ret " <> final_temp, "}"])
+  Ok(#(lines, final_type))
 }
 
 pub fn compile_program(
@@ -360,12 +476,13 @@ pub fn compile_program(
 ) -> Result(String, CompileError) {
   let var_env: VarEnv = dict.new()
   let func_env: FuncEnv = dict.new()
-  use lines <- result.try(compile_program_to_lines(
+  use #(lines, functions) <- result.try(compile_program_to_lines(
     stmts,
     ["export function w $main() {", "@start"],
+    [],
     0,
     var_env,
     func_env,
   ))
-  Ok(lines |> string.join("\n"))
+  Ok(functions |> list.append(["", ..lines]) |> string.join("\n"))
 }
