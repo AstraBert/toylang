@@ -14,7 +14,7 @@
   </style>
 </head>
 <body>
-  <h1>ToyLang playground (v0.1.0)</h1>
+  <h1>ToyLang playground (v0.1.1)</h1>
 
   <textarea id="code" spellcheck="false"></textarea>
   <button id="run">Run</button>
@@ -27,8 +27,11 @@
     <ul>
         <li>You declare variables with <code>let</code>: variables are immutable and cannot be re-declared</li>
         <li>The only allowed values for your variables are numeric ones: integers (signed, 64-bits) and floating point numbers (double-precision)</li>
-        <li>You can perform python-style mathematical operations: sum (<code>x + y</code>), subtraction (<code>x - y</code>), floor division (<code>x // y</code>), float division (<code>x / y</code>, supported also for integers), power (<code>x ** y</code>), multiplication (<code>x * y</code>)</li>
+        <li>You can perform python-style mathematical operations: sum (<code>x + y</code>), subtraction (<code>x - y</code>), floor division (<code>x // y</code>), float division (<code>x / y</code>, supported also for integers), power (<code>x ** y</code>), multiplication (<code>x * y</code>) and modulo (<code>x % y</code>)</li>
         <li>You can nest operations as much as you want, using parenthesis. Precedence rules are the same as in python</li>
+        <li>You can define functions using the following syntax: <code>let name = fn[p1: Int, p2: Float] { p1 * (p2 / 3) }</code>. Functions cannot be re-defined, and you cannot define a function inside a function. To call a function, you use square brackets: <code>f[1, 2]</code></li>
+        <li>Type annotations in functions are required, as the return type is inferred from them. Only <code>Int</code> and <code>Float</code> are supported as of now. Functions can also have 0 parameters</li>
+        <li>Variables inside of a function live in that scope, so they can have the same name of a global variable without problems</li>
         <li>Comment blocks start with <code>#</code></li>
         <li>Each line that does not contain a variable declaration gets printed (<code>let x = 5</code> prints nothing, but, if followed by <code>x</code>, your code prints <code>5</code>)</li>
     </ul>
@@ -49,6 +52,7 @@
     const dict = await import(`${PKG}/../gleam_stdlib/gleam/dict.mjs`);
     const lexer = await import(`${PKG}/toylang/lexer.mjs`);
     const parser = await import(`${PKG}/toylang/parser.mjs`);
+    const checker = await import(`${PKG}/toylang/checker.mjs`);
     const interpreter = await import(`${PKG}/toylang/interpreter.mjs`);
 
     const codeEl = document.getElementById("code");
@@ -77,7 +81,15 @@
         return show("Unexpected empty tokens list", true);
       }
 
-      const evalRes = interpreter.eval_program(exprRes[0], dict.new$(), EmptyList);
+      const checkRes = checker.check_program(exprRes[0], dict.new$(), dict.new$());
+      if (!(checkRes instanceof Ok)) {
+        const e = checkRes[0];
+        const message = checker.get_error_message(e);
+        const positions = checker.get_error_position(e);
+        return show(`Checking Error: ${message} (line: ${positions[0]}, col: ${positions[1]})`, true);
+      }
+
+      const evalRes = interpreter.eval_program(exprRes[0], dict.new$(), dict.new$(), EmptyList);
       if (!(evalRes instanceof Ok)) {
         return show(`Eval error: ${evalRes[0].message}`, true);
       }
