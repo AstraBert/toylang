@@ -11,7 +11,8 @@ fn check(source: String) -> Result(Nil, checker.CheckerError) {
   let assert Ok(tokens) = lexer.lex(source)
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
-  checker.check_program(stmts, env)
+  let funcs: checker.Functions = dict.new()
+  checker.check_program(stmts, env, funcs)
 }
 
 fn is_ok(source: String) -> Bool {
@@ -21,22 +22,23 @@ fn is_ok(source: String) -> Bool {
   }
 }
 
+fn is_error(source: String) -> Bool {
+  case check(source) {
+    Ok(_) -> False
+    Error(_) -> True
+  }
+}
+
 // Check something that must fail, and return where the error is.
 fn error_position(source: String) -> #(Int, Int) {
   let assert Error(error) = check(source)
-  case error {
-    checker.AlreadyDefined(_, line, col) -> #(line, col)
-    checker.UnboundVariable(_, line, col) -> #(line, col)
-  }
+  error |> checker.get_error_position
 }
 
 // Check something that must fail, and return its message in lower case.
 fn error_message(source: String) -> String {
   let assert Error(error) = check(source)
-  case error {
-    checker.AlreadyDefined(message, _, _) -> string.lowercase(message)
-    checker.UnboundVariable(message, _, _) -> string.lowercase(message)
-  }
+  error |> checker.get_error_message |> string.lowercase
 }
 
 // ---------- v0 programs (no variables) must still pass ----------
@@ -197,4 +199,104 @@ pub fn redefinition_message_test() {
   assert string.contains(message, "already")
   assert string.contains(message, "defined")
   assert string.contains(message, "total")
+}
+
+// ---------- functions ----------
+
+pub fn function_definition_and_call_test() {
+  assert is_ok("let double = fn[n: Int] { n * 2 }\ndouble[21]")
+}
+
+pub fn zero_argument_function_test() {
+  assert is_ok("let one = fn[] { 1 }\none[]")
+}
+
+pub fn function_body_can_use_parameters_and_locals_test() {
+  assert is_ok(
+    "let increment = fn[n: Int] {\nlet next = n + 1\nnext\n}\nincrement[4]",
+  )
+}
+
+pub fn function_parameter_can_shadow_top_level_variable_test() {
+  assert is_ok("let x = 100\nlet f = fn[x: Int] { x + 1 }\nf[1]")
+}
+
+pub fn function_local_can_shadow_outer_function_test() {
+  assert is_ok(
+    "let value = fn[] { 1 }\nlet shadow = fn[] {\nlet value = 2\nvalue\n}\nvalue[] + shadow[]",
+  )
+}
+
+pub fn earlier_function_can_be_called_in_later_function_test() {
+  assert is_ok(
+    "let double = fn[n: Int] { n * 2 }\nlet quadruple = fn[n: Int] { double[double[n]] }\nquadruple[2]",
+  )
+}
+
+pub fn int_argument_is_allowed_for_float_parameter_test() {
+  assert is_ok("let half = fn[n: Float] { n / 2 }\nhalf[5]")
+}
+
+pub fn function_cannot_read_top_level_variable_test() {
+  assert is_error("let x = 5\nlet f = fn[n: Int] { n + x }")
+}
+
+pub fn function_name_used_as_variable_test() {
+  assert is_error("let one = fn[] { 1 }\none")
+}
+
+pub fn unknown_function_call_test() {
+  assert is_error("missing[]")
+}
+
+pub fn variable_called_as_function_test() {
+  assert is_error("let x = 1\nx[]")
+}
+
+pub fn incorrect_function_arity_test() {
+  assert is_error("let add = fn[a: Int, b: Int] { a + b }\nadd[1]")
+}
+
+pub fn float_argument_to_int_parameter_test() {
+  assert is_error("let identity = fn[n: Int] { n }\nidentity[1.5]")
+}
+
+pub fn function_return_type_is_inferred_for_argument_checks_test() {
+  assert is_error(
+    "let as_float = fn[] { 1.5 }\nlet identity = fn[n: Int] { n }\nidentity[as_float[]]",
+  )
+}
+
+pub fn duplicate_function_definition_test() {
+  assert is_error("let one = fn[] { 1 }\nlet one = fn[] { 2 }")
+}
+
+pub fn function_name_conflicts_with_variable_test() {
+  assert is_error("let one = 1\nlet one = fn[] { 2 }")
+}
+
+pub fn variable_name_conflicts_with_function_test() {
+  assert is_error("let one = fn[] { 1 }\nlet one = 2")
+}
+
+pub fn duplicate_parameter_name_test() {
+  assert is_error("let add = fn[a: Int, a: Int] { a + a }")
+}
+
+pub fn function_cannot_call_itself_test() {
+  assert is_error("let repeat = fn[n: Int] { repeat[n] }")
+}
+
+pub fn function_cannot_call_later_function_test() {
+  assert is_error(
+    "let first = fn[n: Int] { later[n] }\nlet later = fn[n: Int] { n }",
+  )
+}
+
+pub fn local_cannot_redefine_parameter_test() {
+  assert is_error("let f = fn[n: Int] {\nlet n = 2\nn\n}")
+}
+
+pub fn duplicate_local_name_test() {
+  assert is_error("let f = fn[] {\nlet n = 1\nlet n = 2\nn\n}")
 }

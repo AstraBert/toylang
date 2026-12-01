@@ -4,12 +4,14 @@ import gleam/int
 import gleam/io
 import gleam/list
 import simplifile
+import toylang/checker
+
 import toylang/compiler
 import toylang/interpreter
 import toylang/lexer
 import toylang/parser
 
-const version: String = "0.1.0"
+const version: String = "0.1.1"
 
 pub fn main() -> Nil {
   let args = argv.load()
@@ -75,9 +77,26 @@ pub fn main() -> Nil {
                 Ok(exprs) -> {
                   case first {
                     "run" -> {
+                      let _ = case
+                        checker.check_program(exprs, dict.new(), dict.new())
+                      {
+                        Ok(_) -> Nil
+                        Error(e) -> {
+                          let msg =
+                            "Checker error (line: "
+                            <> int.to_string(checker.get_error_position(e).0)
+                            <> ", col: "
+                            <> int.to_string(checker.get_error_position(e).1)
+                            <> "): "
+                            <> e |> checker.get_error_message
+                          panic as msg
+                        }
+                      }
                       let env: interpreter.Env = dict.new()
+                      let funcs: interpreter.Functions = dict.new()
                       let vals: List(interpreter.RunValue) = []
-                      let int_res = interpreter.eval_program(exprs, env, vals)
+                      let int_res =
+                        interpreter.eval_program(exprs, env, funcs, vals)
                       case int_res {
                         Error(e) -> {
                           io.println_error("Eval error: " <> e.message)
@@ -91,6 +110,21 @@ pub fn main() -> Nil {
                       }
                     }
                     "build" -> {
+                      let _ = case
+                        checker.check_program(exprs, dict.new(), dict.new())
+                      {
+                        Ok(_) -> Nil
+                        Error(e) -> {
+                          let msg =
+                            "Checker error (line: "
+                            <> int.to_string(checker.get_error_position(e).0)
+                            <> ", col: "
+                            <> int.to_string(checker.get_error_position(e).1)
+                            <> "): "
+                            <> e |> checker.get_error_message
+                          panic as msg
+                        }
+                      }
                       let compiled = compiler.compile_program(exprs)
                       case compiled {
                         Ok(s) -> {

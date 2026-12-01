@@ -1,7 +1,7 @@
 import toylang/lexer
 import toylang/parser.{
-  Add, BinOp, Div, ExprStmt, FloatLit, FloorDiv, IntLit, Let, Mod, Mul, Neg, Pow,
-  Sub, Var,
+  Add, BinOp, Call, Div, ExprStmt, FloatAnn, FloatLit, FloorDiv, FuncDef,
+  FunctionBody, FunctionParam, IntAnn, IntLit, Let, Mod, Mul, Neg, Pow, Sub, Var,
 }
 
 // ---------- helpers (the only place that knows your function names) ----------
@@ -192,6 +192,97 @@ pub fn let_without_spaces_around_equals_test() {
 
 pub fn let_with_a_trailing_comment_test() {
   assert parse_one("let x = 5 # five") == Let("x", IntLit(5), 1, 5)
+}
+
+// ---------- function definitions ----------
+
+pub fn function_definition_with_one_parameter_test() {
+  let assert [
+    FuncDef(
+      "double",
+      [FunctionParam("n", IntAnn)],
+      FunctionBody([], BinOp(Mul, Var("n", _, _), IntLit(2))),
+      _,
+      _,
+    ),
+  ] = parse("let double = fn[n: Int] { n * 2 }")
+}
+
+pub fn function_definition_with_no_parameters_test() {
+  let assert [FuncDef("one", [], FunctionBody([], IntLit(1)), _, _)] =
+    parse("let one = fn[] { 1 }")
+}
+
+pub fn function_definition_with_multiple_typed_parameters_test() {
+  let assert [
+    FuncDef(
+      "area",
+      [FunctionParam("w", IntAnn), FunctionParam("h", FloatAnn)],
+      FunctionBody([], BinOp(Mul, Var("w", _, _), Var("h", _, _))),
+      _,
+      _,
+    ),
+  ] = parse("let area = fn[w: Int, h: Float] { w * h }")
+}
+
+pub fn function_definition_with_local_let_and_final_expression_test() {
+  let assert [
+    FuncDef(
+      "calculate",
+      [FunctionParam("a", IntAnn)],
+      FunctionBody(
+        [Let("b", BinOp(Add, Var("a", _, _), IntLit(1)), _, _)],
+        BinOp(Mul, Var("b", _, _), IntLit(2)),
+      ),
+      _,
+      _,
+    ),
+  ] = parse("let calculate = fn[a: Int] {\nlet b = a + 1\nb * 2\n}")
+}
+
+// ---------- function calls ----------
+
+pub fn function_call_with_one_argument_test() {
+  let assert Call("double", [IntLit(21)], _, _) = expr("double[21]")
+}
+
+pub fn function_call_with_no_arguments_test() {
+  let assert Call("one", [], _, _) = expr("one[]")
+}
+
+pub fn function_call_with_multiple_arguments_test() {
+  let assert Call("area", [IntLit(5), IntLit(2)], _, _) = expr("area[5, 2]")
+}
+
+pub fn function_call_with_expression_arguments_test() {
+  let assert Call(
+    "f",
+    [
+      BinOp(Mul, IntLit(1), IntLit(2)),
+      BinOp(Pow, IntLit(3), BinOp(Sub, IntLit(4), IntLit(1))),
+    ],
+    _,
+    _,
+  ) = expr("f[1 * 2, 3 ** (4 - 1)]")
+}
+
+pub fn function_call_with_identifier_arguments_test() {
+  let assert Call(
+    "f",
+    [Var("x", _, _), BinOp(Add, Var("y", _, _), IntLit(1))],
+    _,
+    _,
+  ) = expr("f[x, y + 1]")
+}
+
+pub fn nested_function_calls_test() {
+  let assert Call("double", [Call("double", [IntLit(2)], _, _)], _, _) =
+    expr("double[double[2]]")
+}
+
+pub fn function_call_as_binary_operand_test() {
+  let assert BinOp(Add, Call("double", [IntLit(2)], _, _), IntLit(1)) =
+    expr("double[2] + 1")
 }
 
 // ---------- whole programs ----------

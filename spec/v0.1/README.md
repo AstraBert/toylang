@@ -16,7 +16,7 @@ A program is a list of statements, one per line. A statement is one of:
 | --- | --- | --- |
 | expression | `x + 1` | yes, its value (as in v0) |
 | variable definition | `let x = 5` | no |
-| function definition | `let f = fn(a: Int) { a + 1 }` | no |
+| function definition | `let f = fn[a: Int] { a + 1 }` | no |
 
 The parser tells the last two apart by the token after the `=`: if it is `fn`, it's a function definition.
 
@@ -31,14 +31,14 @@ The parser tells the last two apart by the token after the `=`: if it is `fn`, i
 ### 1.4 Functions
 
 ```
-let name = fn(p1: Type, p2: Type) {
+let name = fn[p1: Type, p2: Type] {
     let local = expression
     final_expression
 }
 ```
 
-- **Parameters** need a type annotation, `Int` or `Float`. There can be zero parameters: `fn() { 1 }`.
-- **The body** is any number of `let` lines followed by one **final expression**, which is the function's result. A body with only a final expression fits on one line: `fn(n: Int) { n * 2 }`.
+- **Parameters** need a type annotation, `Int` or `Float`. There can be zero parameters: `fn[] { 1 }`.
+- **The body** is any number of `let` lines followed by one **final expression**, which is the function's result. A body with only a final expression fits on one line: `fn[n: Int] { n * 2 }`.
 - **The return type** is not written: it is the type of the final expression.
 - **Calling:** `name(arg1, arg2)`. A call is an expression, so it can sit inside bigger expressions and arguments can be any expressions: `double(double(2)) + 1`.
 - **Arguments** are evaluated left to right.
@@ -71,18 +71,18 @@ A new pass, the **checker**, runs after parsing and before the interpreter or co
 | --- | --- |
 | `x + 1` (x never defined) | unknown name `x` |
 | `let x = 1` then `let x = 2` | `x` is already defined |
-| `let f = fn(a: Int) { a }` then `let f = 3` | `f` is already defined |
-| `let f = fn(a: Int, a: Int) { a }` | duplicate parameter `a` |
-| `let f = fn(a: Int) { a }` then `f(1, 2)` | `f` expects 1 argument, got 2 |
-| `let f = fn(a: Int) { a }` then `f(1.5)` | argument 1: expected Int, got Float |
-| `let f = fn(a: Int) { a }` then `f` | `f` is a function; call it |
-| `let f = fn(a: Int) { a }` then `let g = f` | `f` is a function; call it |
+| `let f = fn[a: Int] { a }` then `let f = 3` | `f` is already defined |
+| `let f = fn[a: Int, a: Int] { a }` | duplicate parameter `a` |
+| `let f = fn[a: Int] { a }` then `f(1, 2)` | `f` expects 1 argument, got 2 |
+| `let f = fn[a: Int] { a }` then `f(1.5)` | argument 1: expected Int, got Float |
+| `let f = fn[a: Int] { a }` then `f` | `f` is a function; call it |
+| `let f = fn[a: Int] { a }` then `let g = f` | `f` is a function; call it |
 | `let x = 5` then `x(1)` | `x` is not a function |
-| `let x = 5` then `let f = fn(a: Int) { a + x }` | unknown name `x` (functions only see their parameters, locals and earlier functions) |
-| `let f = fn(a: Int) { f(a) }` | unknown function `f` (no recursion) |
-| `let f = fn(a) { a }` | parse error: expected `:` after the parameter name |
-| `let f = fn(a: String) { a }` | parse error: unknown type `String` |
-| `let f = fn(a: Int) { let b = a }` | parse error: the body must end with an expression |
+| `let x = 5` then `let f = fn[a: Int] { a + x }` | unknown name `x` (functions only see their parameters, locals and earlier functions) |
+| `let f = fn[a: Int] { f(a) }` | unknown function `f` (no recursion) |
+| `let f = fn[a] { a }` | parse error: expected `:` after the parameter name |
+| `let f = fn[a: String] { a }` | parse error: unknown type `String` |
+| `let f = fn[a: Int] { let b = a }` | parse error: the body must end with an expression |
 
 Runtime errors (division by zero and so on) are unchanged from v0: the interpreter returns an `Error`, and the compiled program prints a message and exits with code 1.
 
@@ -110,16 +110,16 @@ args       := expr (',' expr)*
 | --- | --- |
 | `let x = 5` + `x * 2` | `10` |
 | `let x = 5` + `let y = x * 2.5` + `x + y` | `17.5` |
-| `let double = fn(n: Int) { n * 2 }` + `double(21)` | `42` |
+| `let double = fn[n: Int] { n * 2 }` + `double(21)` | `42` |
 | same, then `double(double(2))` | `8` |
 | `area` from section 1, `area(5, 2)` | `10.0` |
 | `area(3, 0.5)` | `1.5` |
-| `let one = fn() { 1 }` + `one() + one()` | `2` |
-| `let sq = fn(a: Int) { a * a }` + `let sumsq = fn(a: Int, b: Int) { sq(a) + sq(b) }` + `sumsq(3, 4)` | `25` |
-| `let x = 100` + `let f = fn(x: Int) { x + 1 }` + `f(1)` | `2` (the parameter shadows) |
-| `let half = fn(v: Float) { v / 2 }` + `half(5)` | `2.5` (5 becomes 5.0 at the call) |
-| `let f = fn(a: Int) { a + 1 }` + `f(1) * f(2)` | `6` |
-| `let f = fn(a: Int) { a + 1 }` + `let y = f(4)` + `y * 2` | `10` |
+| `let one = fn[] { 1 }` + `one() + one()` | `2` |
+| `let sq = fn[a: Int] { a * a }` + `let sumsq = fn[a: Int, b: Int] { sq(a) + sq(b) }` + `sumsq(3, 4)` | `25` |
+| `let x = 100` + `let f = fn[x: Int] { x + 1 }` + `f(1)` | `2` (the parameter shadows) |
+| `let half = fn[v: Float] { v / 2 }` + `half(5)` | `2.5` (5 becomes 5.0 at the call) |
+| `let f = fn[a: Int] { a + 1 }` + `f(1) * f(2)` | `6` |
+| `let f = fn[a: Int] { a + 1 }` + `let y = f(4)` + `y * 2` | `10` |
 
 ## 2. Decisions and why
 

@@ -14,10 +14,13 @@ fn run(source: String) -> List(interpreter.RunValue) {
   let assert Ok(tokens) = lexer.lex(source)
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
-  let assert Ok(_) = checker.check_program(stmts, env)
+  let funcs: checker.Functions = dict.new()
+  let assert Ok(_) = checker.check_program(stmts, env, funcs)
   let var_env: interpreter.Env = dict.new()
   let vals: List(interpreter.RunValue) = []
-  let assert Ok(values) = interpreter.eval_program(stmts, var_env, vals)
+  let func_env: interpreter.Functions = dict.new()
+  let assert Ok(values) =
+    interpreter.eval_program(stmts, var_env, func_env, vals)
   values
 }
 
@@ -32,10 +35,12 @@ fn is_error(source: String) -> Bool {
   let assert Ok(tokens) = lexer.lex(source)
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
-  let assert Ok(_) = checker.check_program(stmts, env)
+  let funcs: checker.Functions = dict.new()
+  let assert Ok(_) = checker.check_program(stmts, env, funcs)
   let var_env: interpreter.Env = dict.new()
   let vals: List(interpreter.RunValue) = []
-  case interpreter.eval_program(stmts, var_env, vals) {
+  let func_env: interpreter.Functions = dict.new()
+  case interpreter.eval_program(stmts, var_env, func_env, vals) {
     Ok(_) -> False
     Error(_) -> True
   }
@@ -406,4 +411,84 @@ pub fn error_after_a_let_stops_the_program_test() {
 
 pub fn error_inside_an_expression_with_a_variable_test() {
   assert is_error("let a = 1\na + 1 / 0")
+}
+
+// ======================= slice B: functions =======================
+
+pub fn function_definition_prints_nothing_test() {
+  assert run("let double = fn[n: Int] { n * 2 }") == []
+}
+
+pub fn function_call_test() {
+  assert run("let double = fn[n: Int] { n * 2 }\ndouble[21]") == [IntValue(42)]
+}
+
+pub fn zero_argument_function_test() {
+  assert run("let one = fn[] { 1 }\none[]") == [IntValue(1)]
+}
+
+pub fn multiple_argument_function_test() {
+  assert run("let add = fn[a: Int, b: Int] { a + b }\nadd[3, 4]")
+    == [IntValue(7)]
+}
+
+pub fn nested_function_calls_test() {
+  assert run("let double = fn[n: Int] { n * 2 }\ndouble[double[2]]")
+    == [IntValue(8)]
+}
+
+pub fn function_call_inside_expression_test() {
+  assert run(
+      "let increment = fn[n: Int] { n + 1 }\nincrement[1] * increment[2]",
+    )
+    == [IntValue(6)]
+}
+
+pub fn function_body_uses_local_and_returns_final_expression_test() {
+  assert run(
+      "let calculate = fn[n: Int] {\nlet next = n + 1\nnext * 2\n}\ncalculate[3]",
+    )
+    == [IntValue(8)]
+}
+
+pub fn int_argument_converts_to_float_parameter_test() {
+  assert run("let half = fn[n: Float] { n / 2 }\nhalf[5]") == [FloatValue(2.5)]
+}
+
+pub fn mixed_parameter_types_and_int_conversion_test() {
+  assert run("let area = fn[w: Int, h: Float] { w * h }\narea[5, 2]")
+    == [FloatValue(10.0)]
+}
+
+pub fn earlier_function_can_be_called_by_later_function_test() {
+  assert run(
+      "let double = fn[n: Int] { n * 2 }\nlet quadruple = fn[n: Int] { double[double[n]] }\nquadruple[2]",
+    )
+    == [IntValue(8)]
+}
+
+pub fn function_parameter_shadows_top_level_variable_test() {
+  assert run("let x = 100\nlet f = fn[x: Int] { x + 1 }\nf[1]") == [IntValue(2)]
+}
+
+pub fn function_local_shadows_outer_function_test() {
+  assert run(
+      "let value = fn[] { 1 }\nlet shadow = fn[] {\nlet value = 2\nvalue\n}\nvalue[] + shadow[]",
+    )
+    == [IntValue(3)]
+}
+
+pub fn function_calls_do_not_share_local_variables_test() {
+  assert run(
+      "let increment = fn[n: Int] {\nlet local = n + 1\nlocal\n}\nincrement[1] + increment[2]",
+    )
+    == [IntValue(5)]
+}
+
+pub fn runtime_error_inside_function_body_test() {
+  assert is_error("let divide = fn[n: Int] { n / 0 }\ndivide[1]")
+}
+
+pub fn runtime_error_in_function_argument_test() {
+  assert is_error("let identity = fn[n: Int] { n }\nidentity[1 // 0]")
 }

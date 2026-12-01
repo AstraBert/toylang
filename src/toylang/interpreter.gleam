@@ -4,6 +4,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import toylang/parser
+import toylang/types
 
 /// Value of a ToyLang expression,
 /// determined at runtime
@@ -15,8 +16,18 @@ pub type RunValue {
 pub type Env =
   dict.Dict(String, RunValue)
 
+pub type Functions =
+  dict.Dict(String, #(List(parser.FunctionParam), parser.FunctionBody))
+
 pub type EvalError {
   EvalError(message: String)
+}
+
+pub fn to_type(val: RunValue) -> types.ToyType {
+  case val {
+    IntValue(_) -> types.IntType
+    FloatValue(_) -> types.FloatType
+  }
 }
 
 pub fn to_string(val: RunValue) -> String {
@@ -160,7 +171,11 @@ pub fn apply(
   }
 }
 
-pub fn eval(expr: parser.Expr, env: Env) -> Result(RunValue, EvalError) {
+pub fn eval(
+  expr: parser.Expr,
+  env: Env,
+  funcs: Functions,
+) -> Result(RunValue, EvalError) {
   case expr {
     parser.Var(name, line, col) -> {
       case dict.get(env, name) {
@@ -180,16 +195,72 @@ pub fn eval(expr: parser.Expr, env: Env) -> Result(RunValue, EvalError) {
     parser.IntLit(i) -> Ok(IntValue(i))
     parser.FloatLit(f) -> Ok(FloatValue(f))
     parser.Neg(inner) -> {
-      use v <- result.try(eval(inner, env))
+      use v <- result.try(eval(inner, env, funcs))
       case v {
         IntValue(n) -> Ok(IntValue(-n))
         FloatValue(f) -> Ok(FloatValue(float.negate(f)))
       }
     }
     parser.BinOp(op, left, right) -> {
-      use l <- result.try(eval(left, env))
-      use r <- result.try(eval(right, env))
+      use l <- result.try(eval(left, env, funcs))
+      use r <- result.try(eval(right, env, funcs))
       apply(op, l, r)
+    }
+    parser.Call(name, args, line, col) -> {
+      case dict.get(funcs, name) {
+        Ok(#(params, fn_body)) -> {
+          use evaluated <- result.try(
+            args |> list.try_map(fn(x) { eval(x, env, funcs) }),
+          )
+          let converted =
+            evaluated
+            |> list.zip(params)
+            |> list.map(fn(x) {
+              case
+                x.0 |> to_type == types.IntType
+                && x.1.annotation |> parser.type_annotation_to_type
+                == types.FloatType
+              {
+                True -> cast_to_float(x.0)
+                False -> x.0
+              }
+            })
+          let inner_env: Env =
+            dict.from_list(
+              converted
+              |> list.zip(params)
+              |> list.map(fn(x) { #(x.1.name, x.0) }),
+            )
+          eval_block(fn_body.lets, fn_body.final, inner_env, funcs)
+        }
+        Error(_) ->
+          Error(EvalError(
+            "Undefined function "
+            <> name
+            <> " at line "
+            <> int.to_string(line)
+            <> " (col "
+            <> int.to_string(col)
+            <> ")",
+          ))
+      }
+    }
+  }
+}
+
+fn eval_block(
+  lets: List(parser.Stmt),
+  final: parser.Expr,
+  env: Env,
+  funcs: Functions,
+) -> Result(RunValue, EvalError) {
+  case lets {
+    [] -> eval(final, env, funcs)
+    [first, ..rest] -> {
+      let assert parser.Let(name, expr, _, _) = first
+      use v <- result.try(eval(expr, env, funcs))
+      let env = dict.insert(env, name, v)
+      eval_block(rest, final, env, funcs)
     }
   }
 }
@@ -197,6 +268,7 @@ pub fn eval(expr: parser.Expr, env: Env) -> Result(RunValue, EvalError) {
 pub fn eval_program(
   exprs: List(parser.Stmt),
   env: Env,
+  funcs: Functions,
   values: List(RunValue),
 ) -> Result(List(RunValue), EvalError) {
   case exprs {
@@ -204,14 +276,18 @@ pub fn eval_program(
     [first, ..rest] -> {
       case first {
         parser.ExprStmt(e) -> {
-          use val <- result.try(eval(e, env))
+          use val <- result.try(eval(e, env, funcs))
           let values = [val, ..values]
-          eval_program(rest, env, values)
+          eval_program(rest, env, funcs, values)
         }
         parser.Let(name, e, _, _) -> {
-          use val <- result.try(eval(e, env))
+          use val <- result.try(eval(e, env, funcs))
           let env = dict.insert(env, name, val)
-          eval_program(rest, env, values)
+          eval_program(rest, env, funcs, values)
+        }
+        parser.FuncDef(name, params, body, _, _) -> {
+          let funcs = dict.insert(funcs, name, #(params, body))
+          eval_program(rest, env, funcs, values)
         }
       }
     }

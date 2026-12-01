@@ -15,7 +15,8 @@ fn compile(source: String) -> String {
   let assert Ok(tokens) = lexer.lex(source)
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
-  let assert Ok(_) = checker.check_program(stmts, env)
+  let funcs: checker.Functions = dict.new()
+  let assert Ok(_) = checker.check_program(stmts, env, funcs)
   let assert Ok(compiled) = compiler.compile_program(stmts)
   compiled
 }
@@ -32,7 +33,10 @@ fn lines(source: String) -> List(String) {
 // Only the instructions between "@start" and "ret 0".
 // This also checks the frame (header, label, ret, closing brace) on every call.
 fn body(source: String) -> List(String) {
-  let assert ["export function w $main() {", "@start", ..rest] = lines(source)
+  let #(_, main_lines) =
+    lines(source)
+    |> list.split_while(fn(line) { line != "export function w $main() {" })
+  let assert ["export function w $main() {", "@start", ..rest] = main_lines
   let assert ["}", "ret 0", ..reversed_body] = list.reverse(rest)
   list.reverse(reversed_body)
 }
@@ -517,4 +521,151 @@ pub fn temps_are_unique_with_variables_test() {
     "let a = 1\nlet b = a + 2.5\nlet c = b * a - 7 // 2\nc + a\nb / a\n-c ** 2"
   let temps = defined_temps(source)
   assert list.length(list.unique(temps)) == list.length(temps)
+}
+
+// ======================= slice B: functions =======================
+
+pub fn function_definition_and_call_test() {
+  assert lines("let double = fn[n: Int] { n * 2 }\ndouble[21]")
+    == [
+      "function l $f_double(l %p_n){",
+      "@start",
+      "%t1 =l copy 2",
+      "%t2 =l mul %p_n, %t1",
+      "ret %t2",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l copy 21",
+      "%t2 =l call $f_double(l %t1)",
+      "call $tl_print_int(l %t2)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn function_definition_alone_has_no_main_instructions_test() {
+  assert body("let one = fn[] { 1 }") == []
+  assert lines("let one = fn[] { 1 }")
+    == [
+      "function l $f_one(){",
+      "@start",
+      "%t1 =l copy 1",
+      "ret %t1",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn zero_argument_function_call_test() {
+  assert lines("let one = fn[] { 1 }\none[]")
+    == [
+      "function l $f_one(){",
+      "@start",
+      "%t1 =l copy 1",
+      "ret %t1",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l call $f_one()",
+      "call $tl_print_int(l %t1)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn function_body_uses_parameter_and_local_test() {
+  assert lines(
+      "let increment = fn[n: Int] {\nlet next = n + 1\nnext\n}\nincrement[4]",
+    )
+    == [
+      "function l $f_increment(l %p_n){",
+      "@start",
+      "%t1 =l copy 1",
+      "%t2 =l add %p_n, %t1",
+      "ret %t2",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l copy 4",
+      "%t2 =l call $f_increment(l %t1)",
+      "call $tl_print_int(l %t2)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn multiple_parameters_and_int_to_float_call_conversion_test() {
+  assert lines("let area = fn[w: Int, h: Float] { w * h }\narea[5, 2]")
+    == [
+      "function d $f_area(l %p_w, d %p_h){",
+      "@start",
+      "%t1 =d sltof %p_w",
+      "%t2 =d mul %t1, %p_h",
+      "ret %t2",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l copy 5",
+      "%t2 =l copy 2",
+      "%t3 =d sltof %t2",
+      "%t4 =d call $f_area(l %t1, d %t3)",
+      "call $tl_print_float(d %t4)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn nested_function_calls_test() {
+  assert lines("let double = fn[n: Int] { n * 2 }\ndouble[double[2]]")
+    == [
+      "function l $f_double(l %p_n){",
+      "@start",
+      "%t1 =l copy 2",
+      "%t2 =l mul %p_n, %t1",
+      "ret %t2",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l copy 2",
+      "%t2 =l call $f_double(l %t1)",
+      "%t3 =l call $f_double(l %t2)",
+      "call $tl_print_int(l %t3)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn function_call_inside_binary_expression_test() {
+  assert body(
+      "let increment = fn[n: Int] { n + 1 }\nincrement[1] * increment[2]",
+    )
+    == [
+      "%t1 =l copy 1",
+      "%t2 =l call $f_increment(l %t1)",
+      "%t3 =l copy 2",
+      "%t4 =l call $f_increment(l %t3)",
+      "%t5 =l mul %t2, %t4",
+      "call $tl_print_int(l %t5)",
+    ]
+}
+
+pub fn each_function_starts_temporary_numbering_at_one_test() {
+  assert lines(
+      "let double = fn[n: Int] { n * 2 }\nlet triple = fn[n: Int] { n * 3 }\ntriple[double[2]]",
+    )
+    |> list.filter(fn(line) { string.starts_with(line, "function ") })
+    == [
+      "function l $f_double(l %p_n){",
+      "function l $f_triple(l %p_n){",
+    ]
+  assert lines(
+      "let double = fn[n: Int] { n * 2 }\nlet triple = fn[n: Int] { n * 3 }\ntriple[double[2]]",
+    )
+    |> list.filter(fn(line) { string.starts_with(line, "%t1 =") })
+    |> list.length
+    == 3
 }
