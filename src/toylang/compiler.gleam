@@ -172,20 +172,36 @@ pub fn compile_fn_args(
   }
 }
 
-pub fn to_typed_fn_args(temps: List(String), temp_types: List(types.ToyType), params: List(parser.FunctionParam), n: Int, lines: List(String), typed_temps: List(String)) -> Result(#(List(String), List(String), Int), CompileError) {
+pub fn to_typed_fn_args(
+  temps: List(String),
+  temp_types: List(types.ToyType),
+  params: List(parser.FunctionParam),
+  n: Int,
+  lines: List(String),
+  typed_temps: List(String),
+) -> Result(#(List(String), List(String), Int), CompileError) {
   case temps, temp_types, params {
     [], [], [] -> {
       Ok(#(lines, typed_temps, n))
     }
-    [first_temp, ..rest_temps], [first_type, ..rest_types], [first_par, ..rest_pars] -> {
+    [first_temp, ..rest_temps],
+      [first_type, ..rest_types],
+      [first_par, ..rest_pars]
+    -> {
       let desired_type = first_par.annotation |> parser.type_annotation_to_type
-      let #(conv_lines, conv_temp, conv_n) = convert(first_temp, first_type, desired_type, n)
-      let typed_temps = typed_temps |> list.append([to_qbe_type(desired_type) <> " " <> conv_temp])
+      let #(conv_lines, conv_temp, conv_n) =
+        convert(first_temp, first_type, desired_type, n)
+      let typed_temps =
+        typed_temps
+        |> list.append([to_qbe_type(desired_type) <> " " <> conv_temp])
       let lines = lines |> list.append(conv_lines)
       let n = conv_n
       to_typed_fn_args(rest_temps, rest_types, rest_pars, n, lines, typed_temps)
     }
-    _, _, _ -> Error(CompileError("Provided function arguments are a different number from the required function parameters"))
+    _, _, _ ->
+      Error(CompileError(
+        "Provided function arguments are a different number from the required function parameters",
+      ))
   }
 }
 
@@ -202,7 +218,9 @@ pub fn compile_expr(
           use #(comp_lines, comp_temps, comp_ret_types, comp_n) <- result.try(
             compile_fn_args(args, n, [], [], [], var_env, funcs_env),
           )
-          use #(conv_lines, typed_temps, new_n) <- result.try(to_typed_fn_args(comp_temps, comp_ret_types, params, comp_n, [], []))
+          use #(conv_lines, typed_temps, new_n) <- result.try(
+            to_typed_fn_args(comp_temps, comp_ret_types, params, comp_n, [], []),
+          )
           let n_1 = new_n + 1
           let r = "%t" <> int.to_string(n_1)
           let typed_args =
@@ -217,7 +235,12 @@ pub fn compile_expr(
             <> "("
             <> typed_args
             <> ")"
-          Ok(#(comp_lines |> list.append(conv_lines) |> list.append([line]), r, ret_type, n_1))
+          Ok(#(
+            comp_lines |> list.append(conv_lines) |> list.append([line]),
+            r,
+            ret_type,
+            n_1,
+          ))
         }
         Error(_) ->
           Error(CompileError(
