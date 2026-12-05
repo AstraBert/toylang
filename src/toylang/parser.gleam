@@ -13,11 +13,18 @@ pub type BinaryOp {
   FloorDiv
   Pow
   Mod
+  EqEq
+  NotEq
+  GtEq
+  Gt
+  LtEq
+  Lt
 }
 
 pub type TypeAnnotation {
   IntAnn
   FloatAnn
+  BoolAnn
 }
 
 pub type FunctionParam {
@@ -34,6 +41,8 @@ pub type Expr {
   IntLit(Int)
   /// Float Literal
   FloatLit(Float)
+  /// Bool Literal
+  BoolLit(Bool)
   /// Negated expression (uses unary '-')
   Neg(Expr)
   /// Binary operation
@@ -67,6 +76,7 @@ fn type_annotation_from_string(
   case s {
     "Int" -> Ok(IntAnn)
     "Float" -> Ok(FloatAnn)
+    "Bool" -> Ok(BoolAnn)
     _ ->
       Error(Parsing(
         message: "Unknown type annotation: " <> s,
@@ -80,6 +90,7 @@ pub fn type_annotation_to_type(tp: TypeAnnotation) -> types.ToyType {
   case tp {
     IntAnn -> types.IntType
     FloatAnn -> types.FloatType
+    BoolAnn -> types.BoolType
   }
 }
 
@@ -87,6 +98,7 @@ pub fn type_annotation_to_string(tp: TypeAnnotation) -> String {
   case tp {
     IntAnn -> "Int"
     FloatAnn -> "Float"
+    BoolAnn -> "Bool"
   }
 }
 
@@ -125,7 +137,7 @@ pub fn parse_call_args(
     [lexer.Token(kind: lexer.Comma, line: _, col: _), ..rest] ->
       parse_call_args(rest, args)
     _ -> {
-      use #(expr, more) <- result.try(parse_expr(tokens))
+      use #(expr, more) <- result.try(parse_sum(tokens))
       let args = args |> list.append([expr])
       parse_call_args(more, args)
     }
@@ -152,8 +164,9 @@ pub fn parse_atom(
         }
         lexer.IntNum(n) -> Ok(#(IntLit(n), rest))
         lexer.FloatNum(n) -> Ok(#(FloatLit(n), rest))
+        lexer.Boolean(b) -> Ok(#(BoolLit(b), rest))
         lexer.LParen -> {
-          use #(inner, rest) <- result.try(parse_expr(rest))
+          use #(inner, rest) <- result.try(parse_sum(rest))
           case rest {
             [lexer.Token(kind: lexer.RParen, line: _, col: _), ..other_rest] ->
               Ok(#(inner, other_rest))
@@ -434,14 +447,80 @@ pub fn term_loop(
   }
 }
 
+fn is_comparison_operator(op: lexer.TokenKind) -> Bool {
+  case op {
+    lexer.EqEq | lexer.GtEq | lexer.Gt | lexer.Lt | lexer.LtEq | lexer.NotEq ->
+      True
+    _ -> False
+  }
+}
+
+fn to_comparison_op(
+  op: lexer.TokenKind,
+  line: Int,
+  col: Int,
+) -> Result(BinaryOp, ParseError) {
+  case op {
+    lexer.EqEq -> Ok(EqEq)
+    lexer.Gt -> Ok(Gt)
+    lexer.GtEq -> Ok(GtEq)
+    lexer.Lt -> Ok(Lt)
+    lexer.LtEq -> Ok(LtEq)
+    lexer.NotEq -> Ok(NotEq)
+    _ ->
+      Error(Parsing(
+        "Cannot convert a non-comparison token to a comparison operator (attempted with "
+          <> op |> lexer.to_string
+          <> ")",
+        line,
+        col,
+      ))
+  }
+}
+
 pub fn parse_expr(
   tokens: List(lexer.Token),
 ) -> Result(#(Expr, List(lexer.Token)), ParseError) {
-  use #(left, rest) <- result.try(parse_term(tokens))
-  expr_loop(left, rest)
+  use #(left, rest) <- result.try(parse_sum(tokens))
+  case rest {
+    [first, ..more] -> {
+      case is_comparison_operator(first.kind) {
+        True -> {
+          use #(right, other) <- result.try(parse_sum(more))
+          case other {
+            [] -> Error(Empty)
+            [b, ..] -> {
+              case is_comparison_operator(b.kind) {
+                True ->
+                  Error(Parsing(
+                    message: "comparisons can't be chained; use case",
+                    line: b.line,
+                    col: b.col,
+                  ))
+                False -> {
+                  let assert Ok(op) =
+                    to_comparison_op(first.kind, first.line, first.col)
+                  Ok(#(BinOp(op, left, right), other))
+                }
+              }
+            }
+          }
+        }
+        False -> Ok(#(left, rest))
+      }
+    }
+    [] -> Error(Empty)
+  }
 }
 
-pub fn expr_loop(
+pub fn parse_sum(
+  tokens: List(lexer.Token),
+) -> Result(#(Expr, List(lexer.Token)), ParseError) {
+  use #(left, rest) <- result.try(parse_term(tokens))
+  sum_loop(left, rest)
+}
+
+pub fn sum_loop(
   left: Expr,
   tokens: List(lexer.Token),
 ) -> Result(#(Expr, List(lexer.Token)), ParseError) {
@@ -449,12 +528,12 @@ pub fn expr_loop(
     [lexer.Token(kind: lexer.Plus, line: _, col: _), ..rest] -> {
       let op = Add
       use #(right, other_rest) <- result.try(parse_term(rest))
-      expr_loop(BinOp(op, left, right), other_rest)
+      sum_loop(BinOp(op, left, right), other_rest)
     }
     [lexer.Token(kind: lexer.Minus, line: _, col: _), ..rest] -> {
       let op = Sub
       use #(right, other_rest) <- result.try(parse_term(rest))
-      expr_loop(BinOp(op, left, right), other_rest)
+      sum_loop(BinOp(op, left, right), other_rest)
     }
     _ -> Ok(#(left, tokens))
     // nothing more to do at this level

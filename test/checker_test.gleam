@@ -300,3 +300,78 @@ pub fn local_cannot_redefine_parameter_test() {
 pub fn duplicate_local_name_test() {
   assert is_error("let f = fn[] {\nlet n = 1\nlet n = 2\nn\n}")
 }
+
+// ---------- slice A: booleans and comparisons ----------
+
+pub fn bool_literals_are_valid_test() {
+  assert is_ok("True")
+  assert is_ok("False")
+  assert is_ok("let flag = True\nflag")
+}
+
+pub fn bool_parameter_annotation_test() {
+  assert is_ok("let identity = fn[flag: Bool] { flag }\nidentity[True]")
+}
+
+pub fn numeric_comparisons_are_valid_test() {
+  assert is_ok("1 < 2")
+  assert is_ok("1 <= 2")
+  assert is_ok("1 > 2")
+  assert is_ok("1 >= 2")
+  assert is_ok("1 == 1")
+  assert is_ok("1 != 2")
+}
+
+pub fn mixed_numeric_comparison_is_valid_test() {
+  assert is_ok("1 == 1.0")
+  assert is_ok("1 < 1.5")
+  assert is_ok("1.5 >= 1")
+}
+
+pub fn bool_equality_is_valid_test() {
+  assert is_ok("True == True")
+  assert is_ok("True != False")
+}
+
+pub fn float_equality_uses_float_type_test() {
+  assert is_ok("0.1 + 0.2 == 0.3")
+}
+
+pub fn bool_mixed_with_int_equality_is_error_test() {
+  let assert Error(error) = check("True == 1")
+  assert checker.get_error_message(error) == "can't compare Bool with Int"
+}
+
+pub fn int_mixed_with_bool_comparison_is_error_test() {
+  let assert Error(error) = check("1 < True")
+  assert checker.get_error_message(error) == "can't compare Int with Bool"
+}
+
+pub fn bool_ordering_is_error_test() {
+  let assert Error(error) = check("True < False")
+  assert checker.get_error_message(error)
+    == "Bool values can't be ordered; use == or !="
+}
+
+pub fn bool_in_addition_is_error_test() {
+  let assert Error(error) = check("1 + True")
+  assert checker.get_error_message(error) == "can't use a Bool in arithmetic"
+}
+
+pub fn bool_negation_is_error_test() {
+  let assert Error(error) = check("-True")
+  assert checker.get_error_message(error) == "can't negate a Bool"
+}
+
+pub fn bool_variable_is_not_an_arithmetic_value_test() {
+  let assert Error(error) = check("let flag = True\n1 + flag")
+  assert checker.get_error_message(error) == "can't use a Bool in arithmetic"
+}
+
+pub fn chained_comparison_is_parse_error_test() {
+  let assert Ok(tokens) = lexer.lex("1 < 2 < 3")
+  let assert Error(parser.Parsing(message, line, col)) =
+    parser.parse_program(tokens, [])
+  assert message == "comparisons can't be chained; use case"
+  assert #(line, col) == #(1, 7)
+}

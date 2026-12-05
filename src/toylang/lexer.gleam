@@ -1,3 +1,4 @@
+import gleam/bool
 import gleam/float
 import gleam/int
 import gleam/list
@@ -110,6 +111,20 @@ pub type TokenKind {
   LSquare
   /// Right square bracket (closes function params definition and function calls, `]`)
   RSquare
+  /// ==
+  EqEq
+  /// >=
+  GtEq
+  /// >
+  Gt
+  /// <=
+  LtEq
+  /// <
+  Lt
+  /// !=
+  NotEq
+  /// `True` or `False`
+  Boolean(Bool)
 }
 
 pub fn to_string(kind: TokenKind) -> String {
@@ -137,6 +152,13 @@ pub fn to_string(kind: TokenKind) -> String {
     Colon -> ":"
     LSquare -> "["
     RSquare -> "]"
+    EqEq -> "=="
+    Gt -> ">"
+    GtEq -> ">="
+    Lt -> "<"
+    LtEq -> "<="
+    NotEq -> "!="
+    Boolean(b) -> bool.to_string(b)
   }
 }
 
@@ -253,13 +275,68 @@ pub fn scan(
             }
           }
         }
-        "+" | "-" | "%" | "(" | ")" | "=" | ":" | "{" | "}" | "," | "[" | "]" -> {
+        "=" -> {
+          case rest {
+            ["=", ..remaining] -> {
+              let tokens = [Token(kind: EqEq, col: col, line: line), ..tokens]
+              scan(remaining, line, col + 2, tokens)
+            }
+            _ -> {
+              let tokens = [Token(kind: Eq, col: col, line: line), ..tokens]
+              scan(rest, line, col + 1, tokens)
+            }
+          }
+        }
+        ">" -> {
+          case rest {
+            ["=", ..remaining] -> {
+              let tokens = [Token(kind: GtEq, col: col, line: line), ..tokens]
+              scan(remaining, line, col + 2, tokens)
+            }
+            _ -> {
+              let tokens = [Token(kind: Gt, col: col, line: line), ..tokens]
+              scan(rest, line, col + 1, tokens)
+            }
+          }
+        }
+        "<" -> {
+          case rest {
+            ["=", ..remaining] -> {
+              let tokens = [Token(kind: LtEq, col: col, line: line), ..tokens]
+              scan(remaining, line, col + 2, tokens)
+            }
+            _ -> {
+              let tokens = [Token(kind: Lt, col: col, line: line), ..tokens]
+              scan(rest, line, col + 1, tokens)
+            }
+          }
+        }
+        "!" -> {
+          case rest {
+            ["=", ..remaining] -> {
+              let tokens = [Token(kind: NotEq, col: col, line: line), ..tokens]
+              scan(remaining, line, col + 2, tokens)
+            }
+            [other, ..] ->
+              Error(LexError(
+                col: col + 1,
+                line: line,
+                message: "Expecting '=' after, found " <> other,
+              ))
+            [] ->
+              Error(LexError(
+                col: col + 1,
+                line: line,
+                message: "Expecting '=' after, found nothing",
+              ))
+          }
+        }
+        "+" | "-" | "%" | "(" | ")" | ":" | "{" | "}" | "," | "[" | "]" -> {
           let token = case first {
             "+" -> Token(kind: Plus, line: line, col: col)
             "-" -> Token(kind: Minus, line: line, col: col)
             "%" -> Token(kind: Percent, line: line, col: col)
             "(" -> Token(kind: LParen, line: line, col: col)
-            "=" -> Token(kind: Eq, line: line, col: col)
             ":" -> Token(kind: Colon, line: line, col: col)
             "," -> Token(kind: Comma, line: line, col: col)
             "{" -> Token(kind: LBrace, line: line, col: col)
@@ -312,6 +389,18 @@ pub fn read_word(
           Ok(#(Token(kind: Let, line: line, col: col), rest, list.length(word)))
         ["f", "n"] ->
           Ok(#(Token(kind: Fn, line: line, col: col), rest, list.length(word)))
+        ["T", "r", "u", "e"] ->
+          Ok(#(
+            Token(kind: Boolean(True), line: line, col: col),
+            rest,
+            list.length(word),
+          ))
+        ["F", "a", "l", "s", "e"] ->
+          Ok(#(
+            Token(kind: Boolean(False), line: line, col: col),
+            rest,
+            list.length(word),
+          ))
         _ ->
           Ok(#(
             Token(kind: Ident(word |> string.concat), line: line, col: col),

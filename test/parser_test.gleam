@@ -1,7 +1,8 @@
 import toylang/lexer
 import toylang/parser.{
-  Add, BinOp, Call, Div, ExprStmt, FloatAnn, FloatLit, FloorDiv, FuncDef,
-  FunctionBody, FunctionParam, IntAnn, IntLit, Let, Mod, Mul, Neg, Pow, Sub, Var,
+  Add, BinOp, BoolAnn, BoolLit, Call, Div, EqEq, ExprStmt, FloatAnn, FloatLit,
+  FloorDiv, FuncDef, FunctionBody, FunctionParam, Gt, GtEq, IntAnn, IntLit, Let,
+  Lt, LtEq, Mod, Mul, Neg, NotEq, Pow, Sub, Var,
 }
 
 // ---------- helpers (the only place that knows your function names) ----------
@@ -124,6 +125,54 @@ pub fn nested_parentheses_test() {
 pub fn parenthesised_base_of_power_test() {
   assert expr("(2+3)**2")
     == BinOp(Pow, BinOp(Add, IntLit(2), IntLit(3)), IntLit(2))
+}
+
+// ---------- slice A: booleans and comparisons ----------
+
+pub fn bool_literals_test() {
+  assert expr("True") == BoolLit(True)
+  assert expr("False") == BoolLit(False)
+}
+
+pub fn comparison_precedence_test() {
+  assert expr("1 + 2 < 4")
+    == BinOp(Lt, BinOp(Add, IntLit(1), IntLit(2)), IntLit(4))
+  assert expr("-n < 0") == BinOp(Lt, Neg(Var("n", 1, 2)), IntLit(0))
+  assert expr("1 + 2 == 3")
+    == BinOp(EqEq, BinOp(Add, IntLit(1), IntLit(2)), IntLit(3))
+}
+
+pub fn comparison_operators_parse_test() {
+  assert expr("1 < 2") == BinOp(Lt, IntLit(1), IntLit(2))
+  assert expr("1 <= 2") == BinOp(LtEq, IntLit(1), IntLit(2))
+  assert expr("1 > 2") == BinOp(Gt, IntLit(1), IntLit(2))
+  assert expr("1 >= 2") == BinOp(GtEq, IntLit(1), IntLit(2))
+  assert expr("1 == 2") == BinOp(EqEq, IntLit(1), IntLit(2))
+  assert expr("1 != 2") == BinOp(NotEq, IntLit(1), IntLit(2))
+}
+
+pub fn chained_comparison_is_error_test() {
+  assert error_position("1 < 2 < 3") == #(1, 7)
+}
+
+pub fn chained_comparison_error_message_test() {
+  let assert Ok(tokens) = lexer.lex("1 < 2 < 3")
+  let assert Error(parser.Parsing(message, line, col)) =
+    parser.parse_program(tokens, [])
+  assert message == "comparisons can't be chained; use case"
+  assert #(line, col) == #(1, 7)
+}
+
+pub fn bool_parameter_annotation_test() {
+  let assert [
+    FuncDef(
+      "identity",
+      [FunctionParam("flag", BoolAnn)],
+      FunctionBody([], BoolLit(True)),
+      _,
+      _,
+    ),
+  ] = parse("let identity = fn[flag: Bool] { True }")
 }
 
 // ---------- using variables ----------

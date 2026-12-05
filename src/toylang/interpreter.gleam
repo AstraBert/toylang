@@ -1,7 +1,9 @@
+import gleam/bool
 import gleam/dict
 import gleam/float
 import gleam/int
 import gleam/list
+import gleam/order
 import gleam/result
 import toylang/parser
 import toylang/types
@@ -11,6 +13,7 @@ import toylang/types
 pub type RunValue {
   IntValue(Int)
   FloatValue(Float)
+  BoolValue(Bool)
 }
 
 pub type Env =
@@ -27,6 +30,7 @@ pub fn to_type(val: RunValue) -> types.ToyType {
   case val {
     IntValue(_) -> types.IntType
     FloatValue(_) -> types.FloatType
+    BoolValue(_) -> types.BoolType
   }
 }
 
@@ -34,6 +38,7 @@ pub fn to_string(val: RunValue) -> String {
   case val {
     IntValue(v) -> int.to_string(v)
     FloatValue(f) -> float.to_string(f)
+    BoolValue(b) -> bool.to_string(b)
   }
 }
 
@@ -41,12 +46,14 @@ fn to_float(val: RunValue) -> Float {
   case val {
     IntValue(v) -> int.to_float(v)
     FloatValue(f) -> f
+    BoolValue(_) -> panic as "Should never reach conversion from bool to float"
   }
 }
 
 fn cast_to_float(val: RunValue) -> RunValue {
   case val {
     IntValue(v) -> FloatValue(int.to_float(v))
+    BoolValue(_) -> panic as "Should never reach casting bool to float"
     _ -> val
   }
 }
@@ -62,11 +69,40 @@ fn arithmetic(
       use num <- result.try(int_fn(a, b))
       Ok(IntValue(num))
     }
+    BoolValue(_), _ | _, BoolValue(_) ->
+      panic as "Should never reach code that uses boolean values for arithmetic"
     _, _ -> {
       let fl = to_float(l)
       let fr = to_float(r)
       use num <- result.try(float_fn(fl, fr))
       Ok(FloatValue(num))
+    }
+  }
+}
+
+fn comparison(
+  l: RunValue,
+  r: RunValue,
+  int_fn: fn(Int, Int) -> Result(Bool, EvalError),
+  float_fn: fn(Float, Float) -> Result(Bool, EvalError),
+  bool_fn: fn(Bool, Bool) -> Result(Bool, EvalError),
+) -> Result(RunValue, EvalError) {
+  case l, r {
+    IntValue(a), IntValue(b) -> {
+      use c <- result.try(int_fn(a, b))
+      Ok(BoolValue(c))
+    }
+    BoolValue(a), BoolValue(b) -> {
+      use b <- result.try(bool_fn(a, b))
+      Ok(BoolValue(b))
+    }
+    BoolValue(_), _ | _, BoolValue(_) ->
+      Error(EvalError("Cannot compare a boolean to a numeric value"))
+    _, _ -> {
+      let fl = to_float(l)
+      let fr = to_float(r)
+      use b <- result.try(float_fn(fl, fr))
+      Ok(BoolValue(b))
     }
   }
 }
@@ -85,6 +121,66 @@ pub fn apply(
   right: RunValue,
 ) -> Result(RunValue, EvalError) {
   case op {
+    parser.EqEq ->
+      comparison(
+        left,
+        right,
+        fn(a, b) { Ok(a == b) },
+        fn(a, b) { Ok(float.compare(a, b) == order.Eq) },
+        fn(a, b) { Ok(a == b) },
+      )
+    parser.NotEq ->
+      comparison(
+        left,
+        right,
+        fn(a, b) { Ok(a != b) },
+        fn(a, b) { Ok(float.compare(a, b) != order.Eq) },
+        fn(a, b) { Ok(a != b) },
+      )
+    parser.GtEq ->
+      comparison(
+        left,
+        right,
+        fn(a, b) { Ok(a >= b) },
+        fn(a, b) {
+          let comp = float.compare(a, b)
+          Ok(comp == order.Eq || comp == order.Gt)
+        },
+        fn(_, _) { Error(EvalError("Cannot compare two booleans with >=")) },
+      )
+    parser.LtEq ->
+      comparison(
+        left,
+        right,
+        fn(a, b) { Ok(a <= b) },
+        fn(a, b) {
+          let comp = float.compare(a, b)
+          Ok(comp == order.Eq || comp == order.Lt)
+        },
+        fn(_, _) { Error(EvalError("Cannot compare two booleans with <=")) },
+      )
+    parser.Lt ->
+      comparison(
+        left,
+        right,
+        fn(a, b) { Ok(a < b) },
+        fn(a, b) {
+          let comp = float.compare(a, b)
+          Ok(comp == order.Lt)
+        },
+        fn(_, _) { Error(EvalError("Cannot compare two booleans with <")) },
+      )
+    parser.Gt ->
+      comparison(
+        left,
+        right,
+        fn(a, b) { Ok(a > b) },
+        fn(a, b) {
+          let comp = float.compare(a, b)
+          Ok(comp == order.Gt)
+        },
+        fn(_, _) { Error(EvalError("Cannot compare two booleans with >")) },
+      )
     parser.Add ->
       arithmetic(left, right, fn(a, b) { Ok(a + b) }, fn(a, b) {
         Ok(float.add(a, b))
@@ -194,11 +290,14 @@ pub fn eval(
     }
     parser.IntLit(i) -> Ok(IntValue(i))
     parser.FloatLit(f) -> Ok(FloatValue(f))
+    parser.BoolLit(b) -> Ok(BoolValue(b))
     parser.Neg(inner) -> {
       use v <- result.try(eval(inner, env, funcs))
       case v {
         IntValue(n) -> Ok(IntValue(-n))
         FloatValue(f) -> Ok(FloatValue(float.negate(f)))
+        BoolValue(_) ->
+          Error(EvalError("The result of a negation should never be a boolean"))
       }
     }
     parser.BinOp(op, left, right) -> {
@@ -212,19 +311,27 @@ pub fn eval(
           use evaluated <- result.try(
             args |> list.try_map(fn(x) { eval(x, env, funcs) }),
           )
-          let converted =
+          use converted <- result.try(
             evaluated
             |> list.zip(params)
-            |> list.map(fn(x) {
+            |> list.try_map(fn(x) {
               case
-                x.0 |> to_type == types.IntType
-                && x.1.annotation |> parser.type_annotation_to_type
-                == types.FloatType
+                x.0 |> to_type,
+                x.1.annotation |> parser.type_annotation_to_type
               {
-                True -> cast_to_float(x.0)
-                False -> x.0
+                types.IntType, types.FloatType -> Ok(cast_to_float(x.0))
+                types.BoolType, types.BoolType -> Ok(x.0)
+                types.BoolType, _ | _, types.BoolType ->
+                  Error(EvalError(
+                    "Expected "
+                    <> x.1.name
+                    <> " to be a Bool, found "
+                    <> x.0 |> to_type |> types.type_to_string,
+                  ))
+                _, _ -> Ok(x.0)
               }
-            })
+            }),
+          )
           let inner_env: Env =
             dict.from_list(
               converted

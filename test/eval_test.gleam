@@ -1,7 +1,7 @@
 import gleam/dict
 import gleam/float
 import toylang/checker
-import toylang/interpreter.{FloatValue, IntValue}
+import toylang/interpreter.{BoolValue, FloatValue, IntValue}
 import toylang/lexer
 import toylang/parser
 
@@ -491,4 +491,60 @@ pub fn runtime_error_inside_function_body_test() {
 
 pub fn runtime_error_in_function_argument_test() {
   assert is_error("let identity = fn[n: Int] { n }\nidentity[1 // 0]")
+}
+
+// ======================= slice A: booleans and comparisons =======================
+
+pub fn bool_literals_test() {
+  assert value("True") == BoolValue(True)
+  assert value("False") == BoolValue(False)
+}
+
+pub fn bool_variable_test() {
+  assert value("let flag = True\nflag") == BoolValue(True)
+}
+
+pub fn bool_print_strings_test() {
+  assert interpreter.to_string(BoolValue(True)) == "True"
+  assert interpreter.to_string(BoolValue(False)) == "False"
+}
+
+pub fn less_than_int_test() {
+  assert value("3 < 5") == BoolValue(True)
+  assert value("5 < 3") == BoolValue(False)
+}
+
+pub fn less_equal_test() {
+  assert value("2 <= 2") == BoolValue(True)
+  assert value("2 <= 1") == BoolValue(False)
+}
+
+pub fn greater_than_test() {
+  assert value("5 > 3") == BoolValue(True)
+  assert value("3 > 5") == BoolValue(False)
+}
+
+pub fn greater_equal_test() {
+  assert value("3 >= 3") == BoolValue(True)
+  assert value("2 >= 3") == BoolValue(False)
+}
+
+pub fn equality_mixed_int_float_test() {
+  assert value("1 == 1.0") == BoolValue(True)
+  assert value("1 != 1.0") == BoolValue(False)
+}
+
+pub fn equality_bool_test() {
+  assert value("True == True") == BoolValue(True)
+  assert value("True == False") == BoolValue(False)
+  assert value("True != False") == BoolValue(True)
+}
+
+pub fn float_equality_is_plain_ieee_test() {
+  assert value("0.1 + 0.2 == 0.3") == BoolValue(False)
+}
+
+pub fn comparison_after_arithmetic_test() {
+  assert value("1 + 2 == 3") == BoolValue(True)
+  assert value("-1 < 0") == BoolValue(True)
 }

@@ -1,12 +1,14 @@
 pub type ToyType {
   IntType
   FloatType
+  BoolType
 }
 
 pub fn type_to_string(tp: ToyType) -> String {
   case tp {
     IntType -> "Int"
     FloatType -> "Float"
+    BoolType -> "Bool"
   }
 }
 
