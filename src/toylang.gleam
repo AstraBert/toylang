@@ -11,7 +11,7 @@ import toylang/interpreter
 import toylang/lexer
 import toylang/parser
 
-const version: String = "0.1.1"
+const version: String = "0.2.0"
 
 pub fn main() -> Nil {
   let args = argv.load()

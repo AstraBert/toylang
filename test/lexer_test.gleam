@@ -3,8 +3,9 @@ import gleam/result
 import gleam/string
 import gleeunit
 import toylang/lexer.{
-  EOF, FloatNum, IntNum, LParen, Minus, Newline, Percent, Plus, RParen, Slash,
-  SlashSlash, Star, StarStar,
+  Boolean, EOF, Eq, EqEq, FloatNum, Gt, GtEq, Ident, IntNum, LParen, Let, Lt,
+  LtEq, Minus, Newline, NotEq, Percent, Plus, RParen, Slash, SlashSlash, Star,
+  StarStar,
 }
 
 pub fn main() -> Nil {
@@ -184,6 +185,34 @@ pub fn floor_division_test() {
 
 pub fn longest_match_test() {
   assert kinds("* ** / //") == [Star, StarStar, Slash, SlashSlash, EOF]
+}
+
+// ---------- slice A: booleans and comparisons ----------
+
+pub fn bool_keywords_test() {
+  assert kinds("True False") == [Boolean(True), Boolean(False), EOF]
+}
+
+pub fn comparison_operators_test() {
+  assert kinds("1 <= 2") == [IntNum(1), LtEq, IntNum(2), EOF]
+  assert kinds("a == b") == [Ident("a"), EqEq, Ident("b"), EOF]
+  assert kinds("< <= > >= == !=") == [Lt, LtEq, Gt, GtEq, EqEq, NotEq, EOF]
+}
+
+pub fn lone_equals_remains_assignment_test() {
+  assert kinds("let x = 1") == [Let, Ident("x"), Eq, IntNum(1), EOF]
+}
+
+pub fn lone_bang_is_error_test() {
+  let assert Error(error) = lexer.lex("!")
+  assert error.message == "Expecting '=' after, found nothing"
+  assert #(error.line, error.col) == #(1, 2)
+}
+
+pub fn bang_followed_by_other_character_is_error_test() {
+  let assert Error(error) = lexer.lex("!x")
+  assert error.message == "Expecting '=' after, found x"
+  assert #(error.line, error.col) == #(1, 2)
 }
 
 // ---------- numbers ----------

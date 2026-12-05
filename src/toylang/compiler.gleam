@@ -18,6 +18,14 @@ pub fn to_qbe_type(ct: types.ToyType) -> String {
   case ct {
     types.IntType -> "l"
     types.FloatType -> "d"
+    types.BoolType -> "w"
+  }
+}
+
+fn to_qbe_bool(b: Bool) -> String {
+  case b {
+    True -> "1"
+    False -> "0"
   }
 }
 
@@ -29,13 +37,32 @@ pub fn work_type(
   op: parser.BinaryOp,
   left_type: types.ToyType,
   right_type: types.ToyType,
-) -> types.ToyType {
+) -> Result(#(types.ToyType, types.ToyType), CompileError) {
   case op {
-    parser.Div -> types.FloatType
+    parser.Div -> Ok(#(types.FloatType, types.FloatType))
+    parser.Gt | parser.GtEq | parser.Lt | parser.LtEq -> {
+      case left_type, right_type {
+        types.BoolType, _ | _, types.BoolType ->
+          Error(CompileError("Cannot order booleans, use != or == instead"))
+        types.IntType, types.IntType -> Ok(#(types.IntType, types.BoolType))
+        _, _ -> Ok(#(types.FloatType, types.BoolType))
+      }
+    }
+    parser.EqEq | parser.NotEq -> {
+      case left_type, right_type {
+        types.BoolType, types.BoolType -> Ok(#(types.BoolType, types.BoolType))
+        types.BoolType, _ | _, types.BoolType ->
+          Error(CompileError("Cannot compare booleans with numeric values"))
+        types.IntType, types.IntType -> Ok(#(types.IntType, types.BoolType))
+        _, _ -> Ok(#(types.FloatType, types.BoolType))
+      }
+    }
     _ -> {
       case left_type, right_type {
-        types.IntType, types.IntType -> types.IntType
-        _, _ -> types.FloatType
+        types.IntType, types.IntType -> Ok(#(types.IntType, types.IntType))
+        types.BoolType, _ | _, types.BoolType ->
+          Error(CompileError("Cannot perform arithmetic operations on booleans"))
+        _, _ -> Ok(#(types.FloatType, types.FloatType))
       }
     }
   }
@@ -46,10 +73,21 @@ pub fn convert(
   from_type: types.ToyType,
   to_type: types.ToyType,
   n: Int,
+  is_fn: Bool,
 ) -> #(List(String), String, Int) {
   case from_type, to_type {
     types.IntType, types.IntType -> #([], t, n)
     types.FloatType, types.FloatType -> #([], t, n)
+    types.BoolType, types.BoolType -> #([], t, n)
+    _, types.BoolType -> {
+      case is_fn {
+        True ->
+          panic as "Attempting to use a numeric value as boolean argument in function call"
+        False -> #([], t, n)
+      }
+    }
+    types.BoolType, _ ->
+      panic as "Attempting to use a boolean as numeric argument in function call"
     _, _ -> {
       let n1 = n + 1
       let r = "%t" <> int.to_string(n1)
@@ -58,6 +96,51 @@ pub fn convert(
       let line = r <> " =d sltof " <> t
       #([line], r, n1)
     }
+  }
+}
+
+pub fn get_comparison_instruction(
+  op: parser.BinaryOp,
+  wtype: types.ToyType,
+) -> String {
+  case op {
+    parser.EqEq ->
+      case wtype {
+        types.IntType -> "ceql"
+        types.BoolType -> "ceqw"
+        types.FloatType -> "ceqd"
+      }
+    parser.NotEq ->
+      case wtype {
+        types.IntType -> "cnel"
+        types.BoolType -> "cnew"
+        types.FloatType -> "cned"
+      }
+    parser.Lt ->
+      case wtype {
+        types.IntType -> "csltl"
+        types.BoolType -> panic as "Cannot compare two booleans with <"
+        types.FloatType -> "cltd"
+      }
+    parser.LtEq ->
+      case wtype {
+        types.IntType -> "cslel"
+        types.BoolType -> panic as "Cannot compare two booleans with <="
+        types.FloatType -> "cled"
+      }
+    parser.Gt ->
+      case wtype {
+        types.IntType -> "csgtl"
+        types.BoolType -> panic as "Cannot compare two booleans with >"
+        types.FloatType -> "cgtd"
+      }
+    parser.GtEq ->
+      case wtype {
+        types.IntType -> "csgel"
+        types.BoolType -> panic as "Cannot compare two booleans with >="
+        types.FloatType -> "cged"
+      }
+    _ -> panic as "Should never reach this branch"
   }
 }
 
@@ -70,6 +153,15 @@ pub fn emit_op(
 ) -> String {
   let q = to_qbe_type(wtype)
   case op {
+    parser.EqEq
+    | parser.NotEq
+    | parser.Lt
+    | parser.LtEq
+    | parser.Gt
+    | parser.GtEq -> {
+      let instr = get_comparison_instruction(op, wtype)
+      result <> " =w " <> instr <> " " <> a <> ", " <> b
+    }
     parser.Add -> {
       result <> " =" <> q <> " add " <> a <> ", " <> b
     }
@@ -86,6 +178,8 @@ pub fn emit_op(
       let floor_div_tp = case wtype {
         types.IntType -> "int"
         types.FloatType -> "float"
+        types.BoolType ->
+          panic as "Booleans are not allowed in floor division expressions"
       }
       result
       <> " ="
@@ -106,6 +200,8 @@ pub fn emit_op(
       let mod_tp = case wtype {
         types.IntType -> "int"
         types.FloatType -> "float"
+        types.BoolType ->
+          panic as "Booleans are not allowed in modulo expressions"
       }
       result
       <> " ="
@@ -126,6 +222,8 @@ pub fn emit_op(
       let pow_tp = case wtype {
         types.IntType -> "int"
         types.FloatType -> "float"
+        types.BoolType ->
+          panic as "Booleans are not allowed in power expressions"
       }
       result
       <> " ="
@@ -190,7 +288,7 @@ pub fn to_typed_fn_args(
     -> {
       let desired_type = first_par.annotation |> parser.type_annotation_to_type
       let #(conv_lines, conv_temp, conv_n) =
-        convert(first_temp, first_type, desired_type, n)
+        convert(first_temp, first_type, desired_type, n, True)
       let typed_temps =
         typed_temps
         |> list.append([to_qbe_type(desired_type) <> " " <> conv_temp])
@@ -283,6 +381,12 @@ pub fn compile_expr(
       let lines = [t <> " =d copy d_" <> float.to_string(k)]
       Ok(#(lines, t, types.FloatType, n1))
     }
+    parser.BoolLit(k) -> {
+      let n1 = n + 1
+      let t = "%t" <> int.to_string(n1)
+      let lines = [t <> " =w copy " <> to_qbe_bool(k)]
+      Ok(#(lines, t, types.BoolType, n1))
+    }
     parser.Neg(inner) -> {
       use #(lines, t, ty, n1) <- result.try(compile_expr(
         inner,
@@ -308,9 +412,9 @@ pub fn compile_expr(
         var_env,
         funcs_env,
       ))
-      let wt = work_type(op, lty, rty)
-      let #(l_conv, lt2, n3) = convert(lt, lty, wt, n2)
-      let #(r_conv, rt2, n4) = convert(rt, rty, wt, n3)
+      use #(wt, res_t) <- result.try(work_type(op, lty, rty))
+      let #(l_conv, lt2, n3) = convert(lt, lty, wt, n2, False)
+      let #(r_conv, rt2, n4) = convert(rt, rty, wt, n3, False)
       let n5 = n4 + 1
       let r = "%t" <> int.to_string(n5)
       let op_line = emit_op(op, wt, r, lt2, rt2)
@@ -320,7 +424,7 @@ pub fn compile_expr(
         |> list.append(l_conv)
         |> list.append(r_conv)
         |> list.append([op_line])
-      Ok(#(lines, r, wt, n5))
+      Ok(#(lines, r, res_t, n5))
     }
   }
 }
@@ -349,6 +453,7 @@ fn compile_program_to_lines(
           let print_tp = case ty {
             types.IntType -> "int"
             types.FloatType -> "float"
+            types.BoolType -> "bool"
           }
           let print_line =
             "call $tl_print_"

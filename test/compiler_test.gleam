@@ -669,3 +669,62 @@ pub fn each_function_starts_temporary_numbering_at_one_test() {
     |> list.length
     == 3
 }
+
+// ======================= slice A: booleans and comparisons =======================
+
+pub fn bool_literal_true_test() {
+  assert body("True") == ["%t1 =w copy 1", "call $tl_print_bool(w %t1)"]
+}
+
+pub fn bool_literal_false_test() {
+  assert body("False") == ["%t1 =w copy 0", "call $tl_print_bool(w %t1)"]
+}
+
+pub fn bool_variable_print_test() {
+  assert body("let flag = True\nflag")
+    == [
+      "%t1 =w copy 1",
+      "call $tl_print_bool(w %t1)",
+    ]
+}
+
+pub fn int_comparison_test() {
+  assert body("3 < 5")
+    == [
+      "%t1 =l copy 3",
+      "%t2 =l copy 5",
+      "%t3 =w csltl %t1, %t2",
+      "call $tl_print_bool(w %t3)",
+    ]
+}
+
+pub fn int_comparison_not_equal_test() {
+  assert body("1 != 2")
+    == [
+      "%t1 =l copy 1",
+      "%t2 =l copy 2",
+      "%t3 =w cnel %t1, %t2",
+      "call $tl_print_bool(w %t3)",
+    ]
+}
+
+pub fn mixed_comparison_converts_int_to_float_test() {
+  assert body("1 < 2.5")
+    == [
+      "%t1 =l copy 1",
+      "%t2 =d copy d_2.5",
+      "%t3 =d sltof %t1",
+      "%t4 =w cltd %t3, %t2",
+      "call $tl_print_bool(w %t4)",
+    ]
+}
+
+pub fn bool_equality_test() {
+  assert body("True == False")
+    == [
+      "%t1 =w copy 1",
+      "%t2 =w copy 0",
+      "%t3 =w ceqw %t1, %t2",
+      "call $tl_print_bool(w %t3)",
+    ]
+}

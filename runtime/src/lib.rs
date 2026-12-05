@@ -8,6 +8,14 @@ pub extern "C" fn tl_print_int(n: i64) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn tl_print_bool(w: i32) {
+    match w {
+        0 => println!("False"),
+        _ => println!("True"),
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn tl_div(a: f64, b: f64) -> f64 {
     if b == 0.0 {
         eprintln!("error: Division by zero");

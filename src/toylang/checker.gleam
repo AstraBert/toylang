@@ -13,6 +13,7 @@ pub type CheckerError {
   IncorrectArity(String, Int, Int)
   IncorrectArgType(String, Int, Int)
   ConflictingParamName(String, Int, Int)
+  InvalidBoolOperation(String)
 }
 
 pub type Env =
@@ -30,6 +31,7 @@ pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
     ConflictingParamName(_, line, col) -> #(line, col)
     IncorrectArity(_, line, col) -> #(line, col)
     IncorrectArgType(_, line, col) -> #(line, col)
+    InvalidBoolOperation(_) -> #(0, 0)
   }
 }
 
@@ -42,6 +44,7 @@ pub fn get_error_message(error: CheckerError) -> String {
     ConflictingParamName(message, _, _) -> message
     IncorrectArity(message, _, _) -> message
     IncorrectArgType(message, _, _) -> message
+    InvalidBoolOperation(message) -> message
   }
 }
 
@@ -49,13 +52,38 @@ pub fn work_type(
   op: parser.BinaryOp,
   left_type: types.ToyType,
   right_type: types.ToyType,
-) -> types.ToyType {
+) -> Result(types.ToyType, CheckerError) {
   case op {
-    parser.Div -> types.FloatType
+    parser.Div -> Ok(types.FloatType)
+    parser.Gt | parser.GtEq | parser.Lt | parser.LtEq -> {
+      case left_type, right_type {
+        types.BoolType, types.BoolType ->
+          Error(InvalidBoolOperation(
+            "Bool values can't be ordered; use == or !=",
+          ))
+        types.BoolType, ot | ot, types.BoolType ->
+          Error(InvalidBoolOperation(
+            "can't compare " <> ot |> types.type_to_string <> " with Bool",
+          ))
+        _, _ -> Ok(types.BoolType)
+      }
+    }
+    parser.EqEq | parser.NotEq -> {
+      case left_type, right_type {
+        types.BoolType, types.BoolType -> Ok(types.BoolType)
+        types.BoolType, ot | ot, types.BoolType ->
+          Error(InvalidBoolOperation(
+            "can't compare Bool with " <> ot |> types.type_to_string,
+          ))
+        _, _ -> Ok(types.BoolType)
+      }
+    }
     _ -> {
       case left_type, right_type {
-        types.IntType, types.IntType -> types.IntType
-        _, _ -> types.FloatType
+        types.IntType, types.IntType -> Ok(types.IntType)
+        types.BoolType, _ | _, types.BoolType ->
+          Error(InvalidBoolOperation("can't use a Bool in arithmetic"))
+        _, _ -> Ok(types.FloatType)
       }
     }
   }
@@ -69,11 +97,18 @@ pub fn check_expr(
   case expr {
     parser.IntLit(_) -> Ok(types.IntType)
     parser.FloatLit(_) -> Ok(types.FloatType)
-    parser.Neg(e) -> check_expr(e, env, funcs)
+    parser.BoolLit(_) -> Ok(types.BoolType)
+    parser.Neg(e) -> {
+      case e {
+        parser.BoolLit(_) -> Error(InvalidBoolOperation("can't negate a Bool"))
+        _ -> check_expr(e, env, funcs)
+      }
+    }
     parser.BinOp(op, l, r) -> {
       use lt <- result.try(check_expr(l, env, funcs))
       use rt <- result.try(check_expr(r, env, funcs))
-      Ok(work_type(op, lt, rt))
+      use tp <- result.try(work_type(op, lt, rt))
+      Ok(tp)
     }
     parser.Var(name, line, col) -> {
       case dict.get(env, name) {
@@ -102,12 +137,8 @@ pub fn check_expr(
                 |> list.zip(param_types)
                 |> list.try_each(fn(x) {
                   use t <- result.try(check_expr(x.0, env, funcs))
-                  case
-                    t == types.FloatType
-                    && x.1.annotation |> parser.type_annotation_to_type
-                    == types.IntType
-                  {
-                    True ->
+                  case t, x.1.annotation |> parser.type_annotation_to_type {
+                    types.FloatType, types.IntType ->
                       Error(IncorrectArgType(
                         "Incorrect argument type for "
                           <> x.1.name
@@ -118,7 +149,19 @@ pub fn check_expr(
                         line,
                         col,
                       ))
-                    False -> Ok(Nil)
+                    types.BoolType, types.BoolType -> Ok(Nil)
+                    _, types.BoolType ->
+                      Error(IncorrectArgType(
+                        "Incorrect argument type for "
+                          <> x.1.name
+                          <> ": expected "
+                          <> x.1.annotation |> parser.type_annotation_to_string
+                          <> ", got "
+                          <> t |> types.type_to_string,
+                        line,
+                        col,
+                      ))
+                    _, _ -> Ok(Nil)
                   }
                 })
               case res {
