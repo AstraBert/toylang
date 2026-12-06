@@ -3,9 +3,9 @@ import gleam/result
 import gleam/string
 import gleeunit
 import toylang/lexer.{
-  Boolean, EOF, Eq, EqEq, FloatNum, Gt, GtEq, Ident, IntNum, LParen, Let, Lt,
-  LtEq, Minus, Newline, NotEq, Percent, Plus, RParen, Slash, SlashSlash, Star,
-  StarStar,
+  Arrow, Boolean, Case, EOF, Eq, EqEq, FloatNum, Gt, GtEq, Ident, IntNum, LParen,
+  Let, Lt, LtEq, Minus, Newline, NotEq, Percent, Plus, RParen, Slash, SlashSlash,
+  Star, StarStar,
 }
 
 pub fn main() -> Nil {
@@ -213,6 +213,24 @@ pub fn bang_followed_by_other_character_is_error_test() {
   let assert Error(error) = lexer.lex("!x")
   assert error.message == "Expecting '=' after, found x"
   assert #(error.line, error.col) == #(1, 2)
+}
+
+// ---------- slice B: case ----------
+
+pub fn case_keyword_test() {
+  assert kinds("case casework") == [Case, Ident("casework"), EOF]
+}
+
+pub fn arrow_token_test() {
+  assert kinds("n -> 0") == [Ident("n"), Arrow, IntNum(0), EOF]
+}
+
+pub fn minus_before_number_is_unchanged_test() {
+  assert kinds("1 - 2") == [IntNum(1), Minus, IntNum(2), EOF]
+}
+
+pub fn minus_followed_by_non_arrow_is_unchanged_test() {
+  assert kinds("-x") == [Minus, Ident("x"), EOF]
 }
 
 // ---------- numbers ----------

@@ -426,7 +426,186 @@ pub fn compile_expr(
         |> list.append([op_line])
       Ok(#(lines, r, res_t, n5))
     }
+    parser.Case(subject, clauses, _, _) ->
+      compile_case(subject, clauses, var_env, funcs_env, n)
   }
+}
+
+fn compile_clauses(
+  clauses: List(parser.Clause),
+  lines: List(String),
+  phi_pairs: List(#(String, String, types.ToyType)),
+  env: VarEnv,
+  funcs: FuncEnv,
+  s: String,
+  s_type: types.ToyType,
+  k: Int,
+  i: Int,
+  n: Int,
+) -> Result(
+  #(List(String), List(#(String, String, types.ToyType)), Int),
+  CompileError,
+) {
+  case clauses {
+    [] -> Error(CompileError("No clauses associated with case expression"))
+    [first, ..rest] -> {
+      let is_last = rest |> list.is_empty
+      case is_last {
+        True -> {
+          let env_arm = case first.pattern {
+            parser.WildPat -> env
+            parser.NamePat(n) -> {
+              env |> dict.insert(n, #(s, s_type))
+            }
+            parser.BoolPat(_) -> env
+            _ ->
+              panic as "Checker should ensure that this branch is never reached"
+          }
+          use #(arm_lines, new_n, a_s, a_types) <- result.try(compile_block(
+            first.body.lets,
+            first.body.final,
+            n,
+            [],
+            [],
+            [],
+            env_arm,
+            funcs,
+          ))
+          let lines = lines |> list.append(arm_lines)
+          let lines =
+            lines
+            |> list.append([
+              "jmp @case" <> int.to_string(k) <> "_done" <> int.to_string(i),
+              "@case" <> int.to_string(k) <> "_done" <> int.to_string(i),
+              "jmp @case" <> int.to_string(k) <> "_end",
+            ])
+          let assert Ok(a) = a_s |> list.last
+          let assert Ok(a_type) = a_types |> list.last
+          let phi_pairs =
+            phi_pairs
+            |> list.append([
+              #(
+                "@case" <> int.to_string(k) <> "_done" <> int.to_string(i),
+                a,
+                a_type,
+              ),
+            ])
+          Ok(#(lines, phi_pairs, new_n))
+        }
+        False -> {
+          let arm = "@case" <> int.to_string(k) <> "_arm" <> int.to_string(i)
+          let next = "@case" <> int.to_string(k) <> "_next" <> int.to_string(i)
+          let lines = []
+          let #(c, yes, no, n, lines) = case first.pattern {
+            parser.IntPat(v) -> {
+              let n1 = n + 1
+              let c = "%t" <> int.to_string(n1)
+              #(
+                c,
+                arm,
+                next,
+                n1,
+                lines
+                  |> list.append([
+                    c <> " =w ceql " <> s <> ", " <> int.to_string(v),
+                  ]),
+              )
+            }
+            parser.BoolPat(True) -> {
+              #(s, arm, next, n, lines)
+            }
+            parser.BoolPat(False) -> {
+              #(s, next, arm, n, lines)
+            }
+            _ ->
+              panic as "The checker should ensure that this branch is never reached for a non-last clause"
+          }
+          let lines =
+            lines
+            |> list.append(["jnz " <> c <> ", " <> yes <> ", " <> no, arm])
+          use #(arm_lines, new_n, a_s, a_types) <- result.try(compile_block(
+            first.body.lets,
+            first.body.final,
+            n,
+            [],
+            [],
+            [],
+            env,
+            funcs,
+          ))
+          let lines = lines |> list.append(arm_lines)
+          let lines =
+            lines
+            |> list.append([
+              "jmp @case" <> int.to_string(k) <> "_done" <> int.to_string(i),
+              "@case" <> int.to_string(k) <> "_done" <> int.to_string(i),
+              "jmp @case" <> int.to_string(k) <> "_end",
+              "@case" <> int.to_string(k) <> "_next" <> int.to_string(i),
+            ])
+          let assert Ok(a) = a_s |> list.last
+          let assert Ok(a_type) = a_types |> list.last
+          let phi_pairs =
+            phi_pairs
+            |> list.append([
+              #(
+                "@case" <> int.to_string(k) <> "_done" <> int.to_string(i),
+                a,
+                a_type,
+              ),
+            ])
+          compile_clauses(
+            rest,
+            lines,
+            phi_pairs,
+            env,
+            funcs,
+            s,
+            s_type,
+            k,
+            i + 1,
+            new_n,
+          )
+        }
+      }
+    }
+  }
+}
+
+fn compile_case(
+  subject: parser.Expr,
+  clauses: List(parser.Clause),
+  env: VarEnv,
+  funcs: FuncEnv,
+  n: Int,
+) -> Result(#(List(String), String, types.ToyType, Int), CompileError) {
+  use #(lines, s, s_type, n) <- result.try(compile_expr(subject, n, env, funcs))
+  let k = n + 1
+  let n = k
+  use #(more_lines, phi_pairs, n) <- result.try(compile_clauses(
+    clauses,
+    [],
+    [],
+    env,
+    funcs,
+    s,
+    s_type,
+    k,
+    1,
+    n,
+  ))
+  let assert Ok(a_type) = phi_pairs |> list.map(fn(x) { x.2 }) |> list.first
+  let lines = lines |> list.append(more_lines)
+  let n = n + 1
+  let r = "%t" <> int.to_string(n)
+  let labelled_temps =
+    phi_pairs |> list.map(fn(x) { x.0 <> " " <> x.1 }) |> string.join(", ")
+  let lines =
+    lines
+    |> list.append([
+      "@case" <> int.to_string(k) <> "_end",
+      r <> " =" <> to_qbe_type(a_type) <> " phi " <> labelled_temps,
+    ])
+  Ok(#(lines, r, a_type, n))
 }
 
 fn compile_program_to_lines(

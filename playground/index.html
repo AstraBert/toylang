@@ -14,7 +14,7 @@
   </style>
 </head>
 <body>
-  <h1>ToyLang playground (v0.2.0)</h1>
+  <h1>ToyLang playground (v0.2.1)</h1>
 
   <textarea id="code" spellcheck="false"></textarea>
   <button id="run">Run</button>
@@ -34,6 +34,28 @@
         <li>Type annotations in functions are required, as the return type is inferred from them. Only <code>Int</code>, <code>Float</code> and <code>Bool</code> are supported as of now. Functions can also have 0 parameters</li>
         <li>Variables inside of a function live in that scope, so they can have the same name of a global variable without problems</li>
         <li>Comment blocks start with <code>#</code></li>
+        <li>Conditionals and pattern matching can be expressed using the <code>case</code> keyword (applicable only for integer and boolean values)</li>
+        <pre>
+        case n {
+            0 -> 1
+            1 -> 1
+            _ -> n ** 2
+        }
+
+        case x == y {
+            True -> x + y
+            False -> x - y
+        }
+
+        case m + n {
+            0 -> -1
+            x -> {
+                let n = x ** 2 + 1
+                let v = x ** 2 - 1
+                n - v
+            }
+        }
+        </pre>
         <li>Each line that does not contain a variable declaration gets printed (<code>let x = 5</code> prints nothing, but, if followed by <code>x</code>, your code prints <code>5</code>)</li>
     </ul>
     <p>Find the language source on <a href="https://github.com/AstraBert/toylang">GitHub</a></p>

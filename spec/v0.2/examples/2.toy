@@ -1,0 +1,37 @@
+let is_negative = fn[a: Int] {
+    case a < 0 {
+        True -> True
+        False -> False
+    }
+}
+let abs = fn[a: Int] {
+    case a < 0 {
+        True -> -a
+        False -> a
+    }
+}
+let add_one_if_zero = fn[a: Int] {
+    case a {
+        0 -> {
+            let n = a + 1
+            n
+        }
+        _ -> a
+    }
+}
+let square_non_zero_sum = fn[x: Int, y: Int] {
+    case x + y {
+        0 -> 0
+        n -> n ** 2
+    }
+}
+is_negative[1]
+is_negative[0]
+is_negative[-1]
+abs[1]
+abs[-1]
+abs[0]
+add_one_if_zero[0]
+add_one_if_zero[1]
+square_non_zero_sum[1, 2]
+square_non_zero_sum[-3, 3]

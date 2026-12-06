@@ -35,6 +35,17 @@ pub type FunctionBody {
   FunctionBody(lets: List(Stmt), final: Expr)
 }
 
+pub type Pattern {
+  IntPat(Int)
+  BoolPat(Bool)
+  WildPat
+  NamePat(String)
+}
+
+pub type Clause {
+  Clause(pattern: Pattern, body: FunctionBody, line: Int, col: Int)
+}
+
 /// AST for ToyLang
 pub type Expr {
   /// Integer Literal
@@ -51,6 +62,8 @@ pub type Expr {
   Var(String, Int, Int)
   /// Function call (name, arguments, line, col)
   Call(String, List(Expr), Int, Int)
+  /// A case expression for pattern matching and conditionals (subject, clauses, line, col)
+  Case(Expr, List(Clause), Int, Int)
 }
 
 pub type Stmt {
@@ -165,6 +178,7 @@ pub fn parse_atom(
         lexer.IntNum(n) -> Ok(#(IntLit(n), rest))
         lexer.FloatNum(n) -> Ok(#(FloatLit(n), rest))
         lexer.Boolean(b) -> Ok(#(BoolLit(b), rest))
+        lexer.Case -> parse_case(rest, first.line, first.col)
         lexer.LParen -> {
           use #(inner, rest) <- result.try(parse_sum(rest))
           case rest {
@@ -407,6 +421,135 @@ pub fn parse_parameters(
       ))
     [] -> Error(Empty)
   }
+}
+
+fn expect_token(
+  tokens: List(lexer.Token),
+  token: lexer.TokenKind,
+) -> Result(List(lexer.Token), ParseError) {
+  case tokens {
+    [first, ..rest] -> {
+      case first.kind == token {
+        True -> Ok(rest)
+        False ->
+          Error(Parsing(
+            "Expecting "
+              <> token |> lexer.to_string
+              <> " after `case` and its subject, found "
+              <> first.kind |> lexer.to_string,
+            first.line,
+            first.col,
+          ))
+      }
+    }
+    [] -> Error(Empty)
+  }
+}
+
+fn parse_clauses(
+  tokens: List(lexer.Token),
+  clauses: List(Clause),
+) -> Result(#(List(Clause), List(lexer.Token)), ParseError) {
+  case tokens {
+    [lexer.Token(kind: lexer.RBrace, line: l, col: c), ..rest] -> {
+      case clauses |> list.is_empty {
+        True ->
+          Error(Parsing(
+            "At least one clause is needed for a case statement",
+            l,
+            c,
+          ))
+        False -> Ok(#(clauses, rest))
+      }
+    }
+    [lexer.Token(kind: lexer.Newline, line: _, col: _), ..rest] -> {
+      parse_clauses(rest, clauses)
+    }
+    _ -> {
+      use #(pattern, p_l, p_c, other) <- result.try(parse_pattern(tokens))
+      use more_other <- result.try(expect_token(other, lexer.Arrow))
+      use #(body, more_rest) <- result.try(parse_clause_body(more_other))
+      // we already account for the presence of RBrace in parse_block,
+      // so here we just need to check a NewLine
+      let clauses = clauses |> list.append([Clause(pattern, body, p_l, p_c)])
+      case expect_token(more_rest, lexer.Newline) {
+        Ok(final_rest) -> parse_clauses(final_rest, clauses)
+        Error(_) -> {
+          use final_rest <- result.try(expect_token(more_rest, lexer.RBrace))
+          case clauses |> list.is_empty {
+            True ->
+              Error(Parsing(
+                "At least one clause is needed for a case statement",
+                p_l,
+                p_c,
+              ))
+            False -> Ok(#(clauses, final_rest))
+          }
+        }
+      }
+    }
+  }
+}
+
+fn parse_clause_body(
+  tokens: List(lexer.Token),
+) -> Result(#(FunctionBody, List(lexer.Token)), ParseError) {
+  case tokens {
+    [lexer.Token(kind: lexer.LBrace, line: _, col: _), ..rest] -> {
+      use #(lets, final, more) <- result.try(parse_block(rest, []))
+      Ok(#(FunctionBody(lets, types.unsafe_unwrap_option(final)), more))
+    }
+    _ -> {
+      use #(expr, rest) <- result.try(parse_expr(tokens))
+      Ok(#(FunctionBody([], expr), rest))
+    }
+  }
+}
+
+fn parse_pattern(
+  tokens: List(lexer.Token),
+) -> Result(#(Pattern, Int, Int, List(lexer.Token)), ParseError) {
+  case tokens {
+    [
+      lexer.Token(kind: lexer.Minus, line: _, col: _),
+      lexer.Token(kind: lexer.IntNum(n), line: l, col: c),
+      ..rest
+    ] -> {
+      Ok(#(IntPat(-n), l, c, rest))
+    }
+    [lexer.Token(kind: lexer.IntNum(n), line: l, col: c), ..rest] -> {
+      Ok(#(IntPat(n), l, c, rest))
+    }
+    [lexer.Token(kind: lexer.Ident(i), line: l, col: c), ..rest] -> {
+      case i {
+        "_" -> Ok(#(WildPat, l, c, rest))
+        _ -> Ok(#(NamePat(i), l, c, rest))
+      }
+    }
+    [lexer.Token(kind: lexer.Boolean(b), line: l, col: c), ..rest] ->
+      Ok(#(BoolPat(b), l, c, rest))
+    [first, ..] ->
+      Error(Parsing(
+        "Expected a number, a boolean, a `_` or a name as pattern, got "
+          <> first.kind |> lexer.to_string,
+        first.line,
+        first.col,
+      ))
+    [] -> Error(Empty)
+  }
+}
+
+pub fn parse_case(
+  tokens: List(lexer.Token),
+  line: Int,
+  col: Int,
+) -> Result(#(Expr, List(lexer.Token)), ParseError) {
+  use #(subject, rest) <- result.try(parse_expr(tokens))
+  use other_rest <- result.try(expect_token(rest, lexer.LBrace))
+  let #(_, more_rest) =
+    other_rest |> list.split_while(fn(x) { x.kind == lexer.Newline })
+  use #(clauses, more) <- result.try(parse_clauses(more_rest, []))
+  Ok(#(Case(subject, clauses, line, col), more))
 }
 
 pub fn parse_term(

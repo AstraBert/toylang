@@ -728,3 +728,105 @@ pub fn bool_equality_test() {
       "call $tl_print_bool(w %t3)",
     ]
 }
+
+// ======================= slice B: case expressions =======================
+
+pub fn abs_case_compiles_to_branches_and_phi_test() {
+  assert lines(
+      "let abs = fn[n: Int] {\ncase n < 0 {\nTrue -> -n\nFalse -> n\n}\n}\nabs[-5]",
+    )
+    == [
+      "function l $f_abs(l %p_n){",
+      "@start",
+      "%t1 =l copy 0",
+      "%t2 =w csltl %p_n, %t1",
+      "jnz %t2, @case3_arm1, @case3_next1",
+      "@case3_arm1",
+      "%t4 =l neg %p_n",
+      "jmp @case3_done1",
+      "@case3_done1",
+      "jmp @case3_end",
+      "@case3_next1",
+      "jmp @case3_done2",
+      "@case3_done2",
+      "jmp @case3_end",
+      "@case3_end",
+      "%t5 =l phi @case3_done1 %t4, @case3_done2 %p_n",
+      "ret %t5",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l copy 5",
+      "%t2 =l neg %t1",
+      "%t3 =l call $f_abs(l %t2)",
+      "call $tl_print_int(l %t3)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn integer_case_compiles_literal_test_and_phi_test() {
+  assert body("case 0 {\n0 -> 10\n_ -> 20\n}")
+    == [
+      "%t1 =l copy 0",
+      "%t3 =w ceql %t1, 0",
+      "jnz %t3, @case2_arm1, @case2_next1",
+      "@case2_arm1",
+      "%t4 =l copy 10",
+      "jmp @case2_done1",
+      "@case2_done1",
+      "jmp @case2_end",
+      "@case2_next1",
+      "%t5 =l copy 20",
+      "jmp @case2_done2",
+      "@case2_done2",
+      "jmp @case2_end",
+      "@case2_end",
+      "%t6 =l phi @case2_done1 %t4, @case2_done2 %t5",
+      "call $tl_print_int(l %t6)",
+    ]
+}
+
+pub fn case_name_pattern_uses_subject_temporary_test() {
+  assert body("case 41 {\n0 -> 0\nn -> n + 1\n}")
+    == [
+      "%t1 =l copy 41",
+      "%t3 =w ceql %t1, 0",
+      "jnz %t3, @case2_arm1, @case2_next1",
+      "@case2_arm1",
+      "%t4 =l copy 0",
+      "jmp @case2_done1",
+      "@case2_done1",
+      "jmp @case2_end",
+      "@case2_next1",
+      "%t5 =l copy 1",
+      "%t6 =l add %t1, %t5",
+      "jmp @case2_done2",
+      "@case2_done2",
+      "jmp @case2_end",
+      "@case2_end",
+      "%t7 =l phi @case2_done1 %t4, @case2_done2 %t6",
+      "call $tl_print_int(l %t7)",
+    ]
+}
+
+pub fn bool_case_compiles_boolean_condition_test() {
+  assert body("case True {\nTrue -> 5\nFalse -> 0\n}")
+    == [
+      "%t1 =w copy 1",
+      "jnz %t1, @case2_arm1, @case2_next1",
+      "@case2_arm1",
+      "%t3 =l copy 5",
+      "jmp @case2_done1",
+      "@case2_done1",
+      "jmp @case2_end",
+      "@case2_next1",
+      "%t4 =l copy 0",
+      "jmp @case2_done2",
+      "@case2_done2",
+      "jmp @case2_end",
+      "@case2_end",
+      "%t5 =l phi @case2_done1 %t3, @case2_done2 %t4",
+      "call $tl_print_int(l %t5)",
+    ]
+}

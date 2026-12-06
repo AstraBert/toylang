@@ -548,3 +548,68 @@ pub fn comparison_after_arithmetic_test() {
   assert value("1 + 2 == 3") == BoolValue(True)
   assert value("-1 < 0") == BoolValue(True)
 }
+
+// ======================= slice B: case expressions =======================
+
+pub fn case_integer_pattern_selects_matching_clause_test() {
+  assert value("case 0 {\n0 -> 10\n_ -> 20\n}") == IntValue(10)
+}
+
+pub fn case_wildcard_selects_when_no_literal_matches_test() {
+  assert value("case 7 {\n0 -> 10\n_ -> 20\n}") == IntValue(20)
+}
+
+pub fn case_matches_negative_integer_pattern_test() {
+  assert value("case -1 {\n-1 -> 5\n_ -> 6\n}") == IntValue(5)
+}
+
+pub fn case_matches_boolean_patterns_test() {
+  assert value("case 1 > 0 {\nTrue -> 5\nFalse -> 1 // 0\n}") == IntValue(5)
+}
+
+pub fn case_does_not_evaluate_nonmatching_clause_body_test() {
+  assert value("case 1 {\n0 -> 1 // 0\n_ -> 42\n}") == IntValue(42)
+}
+
+pub fn case_name_pattern_binds_the_subject_test() {
+  assert value("case 41 {\n0 -> 0\nn -> n + 1\n}") == IntValue(42)
+}
+
+pub fn case_name_pattern_shadows_outer_variable_test() {
+  assert value("let n = 100\ncase 41 {\n0 -> 0\nn -> n + 1\n}") == IntValue(42)
+}
+
+pub fn case_block_body_evaluates_local_lets_test() {
+  assert value("case 1 {\n1 -> {\nlet n = 40\nn + 2\n}\n_ -> 0\n}")
+    == IntValue(42)
+}
+
+pub fn case_can_be_a_let_value_test() {
+  assert value("let result = case 7 {\n0 -> 10\n_ -> 20\n}\nresult")
+    == IntValue(20)
+}
+
+pub fn case_can_be_an_arithmetic_operand_test() {
+  assert value("1 + case 7 {\n0 -> 10\n_ -> 20\n}") == IntValue(21)
+}
+
+pub fn nested_case_sign_negative_test() {
+  assert run(
+      "let sign = fn[n: Int] {\ncase n < 0 {\nTrue -> -1\nFalse -> case n == 0 {\nTrue -> 0\nFalse -> 1\n}\n}\n}\nsign[-9]",
+    )
+    == [IntValue(-1)]
+}
+
+pub fn nested_case_sign_zero_test() {
+  assert run(
+      "let sign = fn[n: Int] {\ncase n < 0 {\nTrue -> -1\nFalse -> case n == 0 {\nTrue -> 0\nFalse -> 1\n}\n}\n}\nsign[0]",
+    )
+    == [IntValue(0)]
+}
+
+pub fn nested_case_sign_positive_test() {
+  assert run(
+      "let sign = fn[n: Int] {\ncase n < 0 {\nTrue -> -1\nFalse -> case n == 0 {\nTrue -> 0\nFalse -> 1\n}\n}\n}\nsign[4]",
+    )
+    == [IntValue(1)]
+}
