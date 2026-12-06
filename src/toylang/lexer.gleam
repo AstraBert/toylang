@@ -125,6 +125,10 @@ pub type TokenKind {
   NotEq
   /// `True` or `False`
   Boolean(Bool)
+  /// `case` keywords for pattern matching/conditionals
+  Case
+  /// `->` symbol used in pattern matching
+  Arrow
 }
 
 pub fn to_string(kind: TokenKind) -> String {
@@ -159,6 +163,8 @@ pub fn to_string(kind: TokenKind) -> String {
     LtEq -> "<="
     NotEq -> "!="
     Boolean(b) -> bool.to_string(b)
+    Case -> "case"
+    Arrow -> "->"
   }
 }
 
@@ -275,6 +281,18 @@ pub fn scan(
             }
           }
         }
+        "-" -> {
+          case rest {
+            [">", ..remaining] -> {
+              let tokens = [Token(kind: Arrow, col: col, line: line), ..tokens]
+              scan(remaining, line, col + 2, tokens)
+            }
+            _ -> {
+              let tokens = [Token(kind: Minus, col: col, line: line), ..tokens]
+              scan(rest, line, col + 1, tokens)
+            }
+          }
+        }
         "=" -> {
           case rest {
             ["=", ..remaining] -> {
@@ -331,10 +349,9 @@ pub fn scan(
               ))
           }
         }
-        "+" | "-" | "%" | "(" | ")" | ":" | "{" | "}" | "," | "[" | "]" -> {
+        "+" | "%" | "(" | ")" | ":" | "{" | "}" | "," | "[" | "]" -> {
           let token = case first {
             "+" -> Token(kind: Plus, line: line, col: col)
-            "-" -> Token(kind: Minus, line: line, col: col)
             "%" -> Token(kind: Percent, line: line, col: col)
             "(" -> Token(kind: LParen, line: line, col: col)
             ":" -> Token(kind: Colon, line: line, col: col)
@@ -401,6 +418,8 @@ pub fn read_word(
             rest,
             list.length(word),
           ))
+        ["c", "a", "s", "e"] ->
+          Ok(#(Token(kind: Case, line: line, col: col), rest, list.length(word)))
         _ ->
           Ok(#(
             Token(kind: Ident(word |> string.concat), line: line, col: col),

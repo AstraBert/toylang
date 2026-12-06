@@ -267,6 +267,69 @@ pub fn apply(
   }
 }
 
+pub fn match_clause_and_return_value(
+  clauses: List(parser.Clause),
+  value: RunValue,
+  env: Env,
+  funcs: Functions,
+) -> Result(RunValue, EvalError) {
+  case clauses {
+    [] ->
+      Error(EvalError("No clause matches with the value of the case expression"))
+    [first, ..rest] -> {
+      case first.pattern {
+        parser.IntPat(p) -> {
+          case IntValue(p) == value {
+            True -> {
+              use val <- result.try(eval_block(
+                first.body.lets,
+                first.body.final,
+                env,
+                funcs,
+              ))
+              Ok(val)
+            }
+            False -> match_clause_and_return_value(rest, value, env, funcs)
+          }
+        }
+        parser.BoolPat(p) -> {
+          case BoolValue(p) == value {
+            True -> {
+              use val <- result.try(eval_block(
+                first.body.lets,
+                first.body.final,
+                env,
+                funcs,
+              ))
+              Ok(val)
+            }
+            False -> match_clause_and_return_value(rest, value, env, funcs)
+          }
+        }
+        parser.WildPat -> {
+          use val <- result.try(eval_block(
+            first.body.lets,
+            first.body.final,
+            env,
+            funcs,
+          ))
+          Ok(val)
+        }
+        parser.NamePat(n) -> {
+          let arm_env = env |> dict.insert(n, value)
+          use val <- result.try(eval_block(
+            first.body.lets,
+            first.body.final,
+            arm_env,
+            funcs,
+          ))
+          Ok(val)
+        }
+      }
+    }
+  }
+}
+
 pub fn eval(
   expr: parser.Expr,
   env: Env,
@@ -304,6 +367,16 @@ pub fn eval(
       use l <- result.try(eval(left, env, funcs))
       use r <- result.try(eval(right, env, funcs))
       apply(op, l, r)
+    }
+    parser.Case(subject, clauses, _, _) -> {
+      use sval <- result.try(eval(subject, env, funcs))
+      use val <- result.try(match_clause_and_return_value(
+        clauses,
+        sval,
+        env,
+        funcs,
+      ))
+      Ok(val)
     }
     parser.Call(name, args, line, col) -> {
       case dict.get(funcs, name) {
