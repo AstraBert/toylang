@@ -6,12 +6,12 @@ import gleam/list
 import simplifile
 import toylang/checker
 
-import toylang/compiler
+// import toylang/compiler
 import toylang/interpreter
 import toylang/lexer
 import toylang/parser
 
-const version: String = "0.2.0"
+const version: String = "0.2.1"
 
 pub fn main() -> Nil {
   let args = argv.load()
@@ -36,7 +36,7 @@ pub fn main() -> Nil {
         }
       }
     }
-    [first, second, ..rest] -> {
+    [first, second, ..] -> {
       let res = simplifile.read(second)
       case res {
         Error(e) -> {
@@ -109,45 +109,45 @@ pub fn main() -> Nil {
                         }
                       }
                     }
-                    "build" -> {
-                      let _ = case
-                        checker.check_program(exprs, dict.new(), dict.new())
-                      {
-                        Ok(_) -> Nil
-                        Error(e) -> {
-                          let msg =
-                            "Checker error (line: "
-                            <> int.to_string(checker.get_error_position(e).0)
-                            <> ", col: "
-                            <> int.to_string(checker.get_error_position(e).1)
-                            <> "): "
-                            <> e |> checker.get_error_message
-                          panic as msg
-                        }
-                      }
-                      let compiled = compiler.compile_program(exprs)
-                      case compiled {
-                        Ok(s) -> {
-                          let out_file = case list.first(rest) {
-                            Error(Nil) -> "out.s"
-                            Ok(s) -> s
-                          }
-                          let resw = simplifile.write(out_file, s)
-                          case resw {
-                            Error(e) ->
-                              io.println_error(
-                                "An error occurred when writing the .ssa file: "
-                                <> simplifile.describe_error(e),
-                              )
-                            Ok(_) ->
-                              io.println("Saved QBE IL output to " <> out_file)
-                          }
-                        }
-                        Error(e) -> {
-                          io.println_error("Compilation error: " <> e.message)
-                        }
-                      }
-                    }
+                    // "build" -> {
+                    //   let _ = case
+                    //     checker.check_program(exprs, dict.new(), dict.new())
+                    //   {
+                    //     Ok(_) -> Nil
+                    //     Error(e) -> {
+                    //       let msg =
+                    //         "Checker error (line: "
+                    //         <> int.to_string(checker.get_error_position(e).0)
+                    //         <> ", col: "
+                    //         <> int.to_string(checker.get_error_position(e).1)
+                    //         <> "): "
+                    //         <> e |> checker.get_error_message
+                    //       panic as msg
+                    //     }
+                    //   }
+                    //   let compiled = compiler.compile_program(exprs)
+                    //   case compiled {
+                    //     Ok(s) -> {
+                    //       let out_file = case list.first(rest) {
+                    //         Error(Nil) -> "out.s"
+                    //         Ok(s) -> s
+                    //       }
+                    //       let resw = simplifile.write(out_file, s)
+                    //       case resw {
+                    //         Error(e) ->
+                    //           io.println_error(
+                    //             "An error occurred when writing the .ssa file: "
+                    //             <> simplifile.describe_error(e),
+                    //           )
+                    //         Ok(_) ->
+                    //           io.println("Saved QBE IL output to " <> out_file)
+                    //       }
+                    //     }
+                    //     Error(e) -> {
+                    //       io.println_error("Compilation error: " <> e.message)
+                    //     }
+                    //   }
+                    // }
                     _ -> {
                       io.println_error("Unknown command: " <> first)
                     }

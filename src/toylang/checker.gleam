@@ -2,6 +2,7 @@ import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/result
+import gleam/set
 import toylang/parser
 import toylang/types
 
@@ -14,6 +15,7 @@ pub type CheckerError {
   IncorrectArgType(String, Int, Int)
   ConflictingParamName(String, Int, Int)
   InvalidBoolOperation(String)
+  InvalidCaseExpression(String, Int, Int)
 }
 
 pub type Env =
@@ -32,6 +34,7 @@ pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
     IncorrectArity(_, line, col) -> #(line, col)
     IncorrectArgType(_, line, col) -> #(line, col)
     InvalidBoolOperation(_) -> #(0, 0)
+    InvalidCaseExpression(_, line, col) -> #(line, col)
   }
 }
 
@@ -45,6 +48,7 @@ pub fn get_error_message(error: CheckerError) -> String {
     IncorrectArity(message, _, _) -> message
     IncorrectArgType(message, _, _) -> message
     InvalidBoolOperation(message) -> message
+    InvalidCaseExpression(message, _, _) -> message
   }
 }
 
@@ -89,6 +93,203 @@ pub fn work_type(
   }
 }
 
+fn check_pattern(
+  pattern: parser.Pattern,
+  og_type: types.ToyType,
+  ints: set.Set(Int),
+  catch_all: Bool,
+  true_seen: Bool,
+  false_seen: Bool,
+  line: Int,
+  col: Int,
+) -> Result(
+  #(set.Set(Int), Bool, Bool, Bool, types.Option(String)),
+  CheckerError,
+) {
+  case pattern {
+    parser.IntPat(v) -> {
+      case og_type != types.IntType {
+        True ->
+          Error(InvalidCaseExpression(
+            "Expecting "
+              <> og_type |> types.type_to_string
+              <> " pattern, found Int",
+            line,
+            col,
+          ))
+        False -> {
+          case catch_all {
+            True ->
+              Error(InvalidCaseExpression("Unreachable case pattern", line, col))
+            False -> {
+              case ints |> set.contains(v) {
+                True ->
+                  Error(InvalidCaseExpression(
+                    "Duplicate integer pattern: " <> int.to_string(v),
+                    line,
+                    col,
+                  ))
+                False -> {
+                  let ints = ints |> set.insert(v)
+                  Ok(#(ints, true_seen, false_seen, False, types.None))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    parser.BoolPat(b) -> {
+      case og_type != types.BoolType {
+        True ->
+          Error(InvalidCaseExpression(
+            "Expecting "
+              <> og_type |> types.type_to_string
+              <> " pattern, found Bool",
+            line,
+            col,
+          ))
+        False -> {
+          case false_seen && true_seen {
+            True ->
+              Error(InvalidCaseExpression("Unreachable case pattern", line, col))
+            False -> {
+              case b {
+                True -> {
+                  case true_seen {
+                    True ->
+                      Error(InvalidCaseExpression(
+                        "Duplicate pattern: True",
+                        line,
+                        col,
+                      ))
+                    False -> {
+                      Ok(#(ints, True, false_seen, False, types.None))
+                    }
+                  }
+                }
+                False -> {
+                  case false_seen {
+                    True ->
+                      Error(InvalidCaseExpression(
+                        "Duplicate pattern: False",
+                        line,
+                        col,
+                      ))
+                    False -> {
+                      Ok(#(ints, true_seen, True, False, types.None))
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    parser.WildPat -> Ok(#(ints, True, True, True, types.None))
+    parser.NamePat(n) -> Ok(#(ints, True, True, True, types.Some(n)))
+  }
+}
+
+fn check_case_clauses(
+  clauses: List(parser.Clause),
+  og_type: types.ToyType,
+  catch_all: Bool,
+  true_seen: Bool,
+  false_seen: Bool,
+  ints: set.Set(Int),
+  result: types.Option(types.ToyType),
+  env: Env,
+  funcs: Functions,
+  line: Int,
+  col: Int,
+) -> Result(types.Option(types.ToyType), CheckerError) {
+  case clauses {
+    [] -> {
+      case catch_all, og_type == types.BoolType && true_seen && false_seen {
+        True, _ -> Ok(result)
+        _, True -> Ok(result)
+        _, _ ->
+          Error(InvalidCaseExpression(
+            "Case expression is not exhaustive: please add a wildcard (`_`) or name pattern at the end",
+            line,
+            col,
+          ))
+      }
+    }
+    [first, ..rest] -> {
+      use #(pints, ptrue_seen, pfalse_seen, pcatch_all, p_varname) <- result.try(
+        check_pattern(
+          first.pattern,
+          og_type,
+          ints,
+          catch_all,
+          true_seen,
+          false_seen,
+          line,
+          col,
+        ),
+      )
+      let arm_env = case p_varname {
+        types.None -> env
+        types.Some(s) -> env |> dict.insert(s, og_type)
+      }
+      use t <- result.try(check_block(
+        first.body.lets,
+        first.body.final,
+        arm_env,
+        funcs,
+      ))
+      case result {
+        types.None -> {
+          let result = types.Some(t)
+          check_case_clauses(
+            rest,
+            og_type,
+            pcatch_all,
+            ptrue_seen,
+            pfalse_seen,
+            pints,
+            result,
+            env,
+            funcs,
+            line,
+            col,
+          )
+        }
+        types.Some(s) -> {
+          case s != t {
+            True ->
+              Error(InvalidCaseExpression(
+                "Clauses have different result types, expecting "
+                  <> s |> types.type_to_string
+                  <> ", found "
+                  <> t |> types.type_to_string,
+                line,
+                col,
+              ))
+            False ->
+              check_case_clauses(
+                rest,
+                og_type,
+                pcatch_all,
+                ptrue_seen,
+                pfalse_seen,
+                pints,
+                result,
+                env,
+                funcs,
+                line,
+                col,
+              )
+          }
+        }
+      }
+    }
+  }
+}
+
 pub fn check_expr(
   expr: parser.Expr,
   env: Env,
@@ -109,6 +310,23 @@ pub fn check_expr(
       use rt <- result.try(check_expr(r, env, funcs))
       use tp <- result.try(work_type(op, lt, rt))
       Ok(tp)
+    }
+    parser.Case(subject, clauses, l, r) -> {
+      use st <- result.try(check_expr(subject, env, funcs))
+      use result <- result.try(check_case_clauses(
+        clauses,
+        st,
+        False,
+        False,
+        False,
+        set.new(),
+        types.None,
+        env,
+        funcs,
+        l,
+        r,
+      ))
+      Ok(types.unsafe_unwrap_option(result))
     }
     parser.Var(name, line, col) -> {
       case dict.get(env, name) {
