@@ -1,0 +1,7 @@
+let abs = fn[n: Int] {
+    case n < 0 {
+        True -> -n
+        False -> n
+    }
+}
+abs[-1]

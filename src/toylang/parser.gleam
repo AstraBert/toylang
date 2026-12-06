@@ -433,7 +433,9 @@ fn expect_token(
         True -> Ok(rest)
         False ->
           Error(Parsing(
-            "Expecting `{` after `case` and its subject, found "
+            "Expecting "
+              <> token |> lexer.to_string
+              <> " after `case` and its subject, found "
               <> first.kind |> lexer.to_string,
             first.line,
             first.col,
@@ -469,9 +471,22 @@ fn parse_clauses(
       use #(body, more_rest) <- result.try(parse_clause_body(more_other))
       // we already account for the presence of RBrace in parse_block,
       // so here we just need to check a NewLine
-      use final_rest <- result.try(expect_token(more_rest, lexer.Newline))
       let clauses = clauses |> list.append([Clause(pattern, body, p_l, p_c)])
-      parse_clauses(final_rest, clauses)
+      case expect_token(more_rest, lexer.Newline) {
+        Ok(final_rest) -> parse_clauses(final_rest, clauses)
+        Error(_) -> {
+          use final_rest <- result.try(expect_token(more_rest, lexer.RBrace))
+          case clauses |> list.is_empty {
+            True ->
+              Error(Parsing(
+                "At least one clause is needed for a case statement",
+                p_l,
+                p_c,
+              ))
+            False -> Ok(#(clauses, final_rest))
+          }
+        }
+      }
     }
   }
 }

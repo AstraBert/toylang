@@ -175,6 +175,152 @@ pub fn bool_parameter_annotation_test() {
   ] = parse("let identity = fn[flag: Bool] { True }")
 }
 
+// ---------- slice B: case expressions ----------
+
+pub fn case_integer_patterns_parse_test() {
+  assert expr("case 1 {\n0 -> 10\n_ -> 20\n}")
+    == parser.Case(
+      IntLit(1),
+      [
+        parser.Clause(parser.IntPat(0), FunctionBody([], IntLit(10)), 2, 1),
+        parser.Clause(parser.WildPat, FunctionBody([], IntLit(20)), 3, 1),
+      ],
+      1,
+      1,
+    )
+}
+
+pub fn case_boolean_patterns_parse_test() {
+  assert expr("case True {\nTrue -> 1\nFalse -> 0\n}")
+    == parser.Case(
+      BoolLit(True),
+      [
+        parser.Clause(parser.BoolPat(True), FunctionBody([], IntLit(1)), 2, 1),
+        parser.Clause(parser.BoolPat(False), FunctionBody([], IntLit(0)), 3, 1),
+      ],
+      1,
+      1,
+    )
+}
+
+pub fn negative_integer_case_pattern_parse_test() {
+  let assert parser.Case(
+    _,
+    [parser.Clause(parser.IntPat(-1), _, _, _), _],
+    _,
+    _,
+  ) = expr("case n {\n-1 -> 5\n_ -> 6\n}")
+}
+
+pub fn case_name_pattern_parse_test() {
+  let assert parser.Case(
+    _,
+    [_, parser.Clause(parser.NamePat("n"), _, _, _)],
+    _,
+    _,
+  ) = expr("case n {\n0 -> 0\nn -> n + 1\n}")
+}
+
+pub fn nested_case_expression_parse_test() {
+  let assert [
+    FuncDef(
+      "sign",
+      [FunctionParam("n", IntAnn)],
+      FunctionBody(
+        [],
+        parser.Case(
+          BinOp(Lt, Var("n", _, _), IntLit(0)),
+          [
+            parser.Clause(
+              parser.BoolPat(True),
+              FunctionBody([], Neg(IntLit(1))),
+              _,
+              _,
+            ),
+            parser.Clause(
+              parser.BoolPat(False),
+              FunctionBody(
+                [],
+                parser.Case(
+                  BinOp(EqEq, Var("n", _, _), IntLit(0)),
+                  [
+                    parser.Clause(
+                      parser.BoolPat(True),
+                      FunctionBody([], IntLit(0)),
+                      _,
+                      _,
+                    ),
+                    parser.Clause(
+                      parser.BoolPat(False),
+                      FunctionBody([], IntLit(1)),
+                      _,
+                      _,
+                    ),
+                  ],
+                  _,
+                  _,
+                ),
+              ),
+              _,
+              _,
+            ),
+          ],
+          _,
+          _,
+        ),
+      ),
+      _,
+      _,
+    ),
+  ] =
+    parse(
+      "let sign = fn[n: Int] {\ncase n < 0 {\nTrue -> -1\nFalse -> case n == 0 {\nTrue -> 0\nFalse -> 1\n}\n}\n}",
+    )
+}
+
+pub fn case_can_end_last_clause_at_closing_brace_test() {
+  assert expr("case 1 {\n0 -> 10\n_ -> 20}")
+    == parser.Case(
+      IntLit(1),
+      [
+        parser.Clause(parser.IntPat(0), FunctionBody([], IntLit(10)), 2, 1),
+        parser.Clause(parser.WildPat, FunctionBody([], IntLit(20)), 3, 1),
+      ],
+      1,
+      1,
+    )
+}
+
+pub fn empty_case_parse_error_test() {
+  let assert Ok(tokens) = lexer.lex("case 1 {\n}")
+  let assert Error(parser.Parsing(message, line, col)) =
+    parser.parse_program(tokens, [])
+  assert message == "At least one clause is needed for a case statement"
+  assert #(line, col) == #(2, 1)
+}
+
+pub fn missing_case_arrow_parse_error_test() {
+  let assert Ok(tokens) = lexer.lex("case 1 {\n0 1\n}")
+  let assert Error(parser.Parsing(message, line, col)) =
+    parser.parse_program(tokens, [])
+  assert message == "Expecting -> after `case` and its subject, found 1"
+  assert #(line, col) == #(2, 3)
+}
+
+pub fn float_case_pattern_parse_error_test() {
+  let assert Ok(tokens) = lexer.lex("case 1.5 {\n1.5 -> 1\n_ -> 2\n}")
+  let assert Error(parser.Parsing(message, line, col)) =
+    parser.parse_program(tokens, [])
+  assert message
+    == "Expected a number, a boolean, a `_` or a name as pattern, got 1.5"
+  assert #(line, col) == #(2, 1)
+}
+
+pub fn case_block_without_final_expression_parse_error_test() {
+  let assert Ok(tokens) = lexer.lex("case 1 {\n_ -> {\nlet n = 2\n}\n}")
+  let assert Error(parser.Parsing(_, _, _)) = parser.parse_program(tokens, [])
+}
+
 // ---------- using variables ----------
 
 pub fn variable_alone_test() {

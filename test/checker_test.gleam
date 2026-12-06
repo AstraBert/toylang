@@ -375,3 +375,89 @@ pub fn chained_comparison_is_parse_error_test() {
   assert message == "comparisons can't be chained; use case"
   assert #(line, col) == #(1, 7)
 }
+
+// ---------- slice B: case expressions ----------
+
+pub fn integer_case_with_wildcard_is_exhaustive_test() {
+  assert is_ok("case 0 {\n0 -> 10\n_ -> 20\n}")
+}
+
+pub fn bool_case_with_both_literals_is_exhaustive_test() {
+  assert is_ok("case True {\nTrue -> 1\nFalse -> 0\n}")
+}
+
+pub fn float_case_with_wildcard_is_valid_test() {
+  assert is_ok("case 1.5 {\n_ -> 2.5\n}")
+}
+
+pub fn case_name_pattern_binds_subject_type_test() {
+  assert is_ok("case 41 {\n0 -> 0\nn -> n + 1\n}")
+}
+
+pub fn case_name_pattern_is_available_in_its_block_test() {
+  assert is_ok("case 41 {\n0 -> 0\nn -> {\nlet next = n + 1\nnext\n}\n}")
+}
+
+pub fn case_block_binding_is_local_to_clause_test() {
+  let assert Error(checker.UnboundVariable(message, _, _)) =
+    check("case 1 {\n1 -> {\nlet local = 2\nlocal\n}\n_ -> local\n}")
+  assert message == "Unbound variable local"
+}
+
+pub fn bool_case_missing_false_pattern_is_not_exhaustive_test() {
+  let assert Error(checker.InvalidCaseExpression(message, line, col)) =
+    check("case 1 < 2 {\nTrue -> 1\n}")
+  assert message
+    == "Case expression is not exhaustive: please add a wildcard (`_`) or name pattern at the end"
+  assert #(line, col) == #(1, 1)
+}
+
+pub fn int_case_without_catch_all_is_not_exhaustive_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case 1 {\n0 -> 1\n}")
+  assert message
+    == "Case expression is not exhaustive: please add a wildcard (`_`) or name pattern at the end"
+}
+
+pub fn clause_after_catch_all_is_unreachable_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case 1 {\n_ -> 1\n0 -> 2\n}")
+  assert message == "Unreachable case pattern"
+}
+
+pub fn clause_after_both_bool_patterns_is_unreachable_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case True {\nTrue -> 1\nFalse -> 2\nTrue -> 3\n}")
+  assert message == "Unreachable case pattern"
+}
+
+pub fn repeated_integer_pattern_is_duplicate_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case 1 {\n0 -> 1\n0 -> 2\n_ -> 3\n}")
+  assert message == "Duplicate integer pattern: 0"
+}
+
+pub fn repeated_boolean_pattern_is_duplicate_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case True {\nTrue -> 1\nTrue -> 2\nFalse -> 3\n}")
+  assert message == "Duplicate pattern: True"
+}
+
+pub fn bool_pattern_for_int_subject_is_error_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case 1 {\nTrue -> 1\n_ -> 2\n}")
+  assert message == "Expecting Int pattern, found Bool"
+}
+
+pub fn int_pattern_for_float_subject_is_error_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case 1.5 {\n1 -> 1\n_ -> 2\n}")
+  assert message == "Expecting Float pattern, found Int"
+}
+
+pub fn case_clauses_must_have_same_result_type_test() {
+  let assert Error(checker.InvalidCaseExpression(message, _, _)) =
+    check("case 1 < 2 {\nTrue -> 1\nFalse -> 2.5\n}")
+  assert message
+    == "Clauses have different result types, expecting Int, found Float"
+}
