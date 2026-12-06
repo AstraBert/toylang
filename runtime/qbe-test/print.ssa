@@ -1,10 +1,13 @@
-# Covers: tl_print_int, tl_print_float
+# Covers: tl_print_int, tl_print_float, tl_print_bool
 # Expected output:
 # 42
 # -5
 # 3.5
 # 2.0
 # 0.1
+# True
+# False
+# True
 export function w $main() {
 @start
     %t1 =l copy 42
@@ -18,5 +21,11 @@ export function w $main() {
     call $tl_print_float(d %t5)
     %t6 =d copy d_0.1
     call $tl_print_float(d %t6)
+    %t7 =w copy 1
+    call $tl_print_bool(w %t7)
+    %t8 =w copy 0
+    call $tl_print_bool(w %t8)
+    %t9 =w copy 2
+    call $tl_print_bool(w %t9)
     ret 0
 }

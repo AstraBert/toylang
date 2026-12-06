@@ -1,3 +1,4 @@
 target/
 qbe-test/*.s
 qbe-test/*.toyx
+!qbe-test/*.ssa
