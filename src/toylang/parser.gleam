@@ -25,6 +25,7 @@ pub type TypeAnnotation {
   IntAnn
   FloatAnn
   BoolAnn
+  StringAnn
 }
 
 pub type FunctionParam {
@@ -38,6 +39,7 @@ pub type FunctionBody {
 pub type Pattern {
   IntPat(Int)
   BoolPat(Bool)
+  StringPat(String)
   WildPat
   NamePat(String)
 }
@@ -54,6 +56,8 @@ pub type Expr {
   FloatLit(Float)
   /// Bool Literal
   BoolLit(Bool)
+  /// String Literal
+  StringLit(String)
   /// Negated expression (uses unary '-')
   Neg(Expr)
   /// Binary operation
@@ -97,6 +101,7 @@ fn type_annotation_from_string(
     "Int" -> Ok(IntAnn)
     "Float" -> Ok(FloatAnn)
     "Bool" -> Ok(BoolAnn)
+    "String" -> Ok(StringAnn)
     _ ->
       Error(Parsing(
         message: "Unknown type annotation: " <> s,
@@ -111,6 +116,7 @@ pub fn type_annotation_to_type(tp: TypeAnnotation) -> types.ToyType {
     IntAnn -> types.IntType
     FloatAnn -> types.FloatType
     BoolAnn -> types.BoolType
+    StringAnn -> types.StringType
   }
 }
 
@@ -119,6 +125,7 @@ pub fn type_annotation_to_string(tp: TypeAnnotation) -> String {
     IntAnn -> "Int"
     FloatAnn -> "Float"
     BoolAnn -> "Bool"
+    StringAnn -> "String"
   }
 }
 
@@ -185,6 +192,7 @@ pub fn parse_atom(
         lexer.IntNum(n) -> Ok(#(IntLit(n), rest))
         lexer.FloatNum(n) -> Ok(#(FloatLit(n), rest))
         lexer.Boolean(b) -> Ok(#(BoolLit(b), rest))
+        lexer.Str(s) -> Ok(#(StringLit(s), rest))
         lexer.Case -> parse_case(rest, first.line, first.col)
         lexer.LParen -> {
           use #(inner, rest) <- result.try(parse_sum(rest))
@@ -560,6 +568,8 @@ fn parse_pattern(
     }
     [lexer.Token(kind: lexer.Boolean(b), line: l, col: c), ..rest] ->
       Ok(#(BoolPat(b), l, c, rest))
+    [lexer.Token(kind: lexer.Str(s), line: l, col: c), ..rest] ->
+      Ok(#(StringPat(s), l, c, rest))
     [first, ..] ->
       Error(Parsing(
         "Expected a number, a boolean, a `_` or a name as pattern, got "

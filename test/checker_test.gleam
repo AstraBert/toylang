@@ -518,3 +518,55 @@ pub fn recursion_to_later_function_is_not_mutual_recursion_test() {
     "let first = fn[n: Int] -> Int {\ncase n {\n0 -> 0\n_ -> second[n - 1]\n}\n}\nlet second = fn[n: Int] -> Int { n }",
   )
 }
+
+// ======================= slice D: strings =======================
+
+pub fn string_addition_and_equality_are_valid_test() {
+  assert is_ok("\"a\" + \"b\" == \"ab\"\n\"a\" != \"b\"")
+}
+
+pub fn string_function_and_case_patterns_are_valid_test() {
+  assert is_ok(
+    "let describe = fn[value: String] -> String {\ncase value {\n\"\" -> \"empty\"\n\"hello\" -> \"greeting\"\ntext -> \"got: \" + text\n}\n}\ndescribe[\"hello\"]",
+  )
+}
+
+pub fn string_arithmetic_is_rejected_test() {
+  assert error_message("\"a\" - \"b\"") == "can't use a string in arithmetic"
+}
+
+pub fn mixed_string_addition_is_rejected_test() {
+  assert error_message("\"a\" + 1")
+    == "can't concatenate a string with a non-string value"
+}
+
+pub fn string_cross_type_equality_is_rejected_test() {
+  assert error_message("\"a\" == 1") == "can't compare string with int"
+}
+
+pub fn string_ordering_is_rejected_test() {
+  assert error_message("\"a\" < \"b\"")
+    == "string values can't be ordered; use == or !="
+}
+
+pub fn string_pattern_type_must_match_subject_test() {
+  assert error_message("case 1 {\n\"one\" -> 1\n_ -> 2\n}")
+    == "expecting int pattern, found string"
+}
+
+pub fn duplicate_string_pattern_is_rejected_test() {
+  assert error_message("case \"x\" {\n\"x\" -> 1\n\"x\" -> 2\n_ -> 3\n}")
+    == "duplicate string pattern: x"
+}
+
+pub fn string_case_requires_a_catch_all_test() {
+  assert error_message("case \"x\" {\n\"x\" -> 1\n}")
+    == "case expression is not exhaustive: please add a wildcard (`_`) or name pattern at the end"
+}
+
+pub fn string_function_argument_type_is_checked_test() {
+  assert error_message(
+      "let echo = fn[text: String] -> String { text }\necho[1]",
+    )
+    == "incorrect argument type for text: expected string, got int"
+}

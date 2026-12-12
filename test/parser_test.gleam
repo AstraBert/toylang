@@ -780,3 +780,32 @@ pub fn zero_argument_function_return_annotation_parses_test() {
     ),
   ] = parse("let always_true = fn[] -> Bool { True }")
 }
+
+pub fn string_literal_expression_parses_decoded_escapes_test() {
+  assert expr("\"say \\\"hi\\\"\\n\"") == parser.StringLit("say \"hi\"\n")
+}
+
+pub fn string_literal_pattern_parses_decoded_escapes_test() {
+  let assert parser.Case(
+    _,
+    [
+      parser.Clause(parser.StringPat("first\n"), _, _, _),
+      parser.Clause(parser.WildPat, _, _, _),
+    ],
+    _,
+    _,
+  ) = expr("case text {\n\"first\\n\" -> \"matched\"\n_ -> \"other\"\n}")
+}
+
+pub fn string_parameter_and_return_annotations_parse_test() {
+  let assert [
+    FuncDef(
+      "echo",
+      [FunctionParam("text", parser.StringAnn)],
+      FunctionBody([], Var("text", _, _)),
+      types.Some(types.StringType),
+      _,
+      _,
+    ),
+  ] = parse("let echo = fn[text: String] -> String { text }")
+}

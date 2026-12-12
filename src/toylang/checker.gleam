@@ -17,6 +17,7 @@ pub type CheckerError {
   RecursionNeedsReturnType(String, Int, Int)
   ConflictingParamName(String, Int, Int)
   InvalidBoolOperation(String)
+  InvalidStringOperation(String)
   InvalidCaseExpression(String, Int, Int)
 }
 
@@ -36,6 +37,7 @@ pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
     IncorrectArity(_, line, col) -> #(line, col)
     IncorrectArgType(_, line, col) -> #(line, col)
     InvalidBoolOperation(_) -> #(0, 0)
+    InvalidStringOperation(_) -> #(0, 0)
     InvalidCaseExpression(_, line, col) -> #(line, col)
     ConflictingReturnType(_, line, col) -> #(line, col)
     RecursionNeedsReturnType(_, line, col) -> #(line, col)
@@ -55,6 +57,7 @@ pub fn get_error_message(error: CheckerError) -> String {
     InvalidCaseExpression(message, _, _) -> message
     ConflictingReturnType(message, _, _) -> message
     RecursionNeedsReturnType(message, _, _) -> message
+    InvalidStringOperation(message) -> message
   }
 }
 
@@ -64,7 +67,28 @@ pub fn work_type(
   right_type: types.ToyType,
 ) -> Result(types.ToyType, CheckerError) {
   case op {
-    parser.Div -> Ok(types.FloatType)
+    parser.Div -> {
+      case left_type, right_type {
+        types.BoolType, _ | _, types.BoolType ->
+          Error(InvalidBoolOperation("can't use a Bool in arithmetic"))
+        types.StringType, _ | _, types.StringType ->
+          Error(InvalidStringOperation("can't use a String in arithmetic"))
+        _, _ -> Ok(types.FloatType)
+      }
+    }
+    parser.Add -> {
+      case left_type, right_type {
+        types.BoolType, _ | _, types.BoolType ->
+          Error(InvalidBoolOperation("can't use a Bool in arithmetic"))
+        types.StringType, types.StringType -> Ok(types.StringType)
+        types.StringType, _ | _, types.StringType ->
+          Error(InvalidStringOperation(
+            "can't concatenate a String with a non-String value",
+          ))
+        types.IntType, types.IntType -> Ok(types.IntType)
+        _, _ -> Ok(types.FloatType)
+      }
+    }
     parser.Gt | parser.GtEq | parser.Lt | parser.LtEq -> {
       case left_type, right_type {
         types.BoolType, types.BoolType ->
@@ -74,6 +98,14 @@ pub fn work_type(
         types.BoolType, ot | ot, types.BoolType ->
           Error(InvalidBoolOperation(
             "can't compare " <> ot |> types.type_to_string <> " with Bool",
+          ))
+        types.StringType, types.StringType ->
+          Error(InvalidStringOperation(
+            "String values can't be ordered; use == or !=",
+          ))
+        types.StringType, ot | ot, types.StringType ->
+          Error(InvalidStringOperation(
+            "can't compare " <> ot |> types.type_to_string <> " with String",
           ))
         _, _ -> Ok(types.BoolType)
       }
@@ -85,6 +117,11 @@ pub fn work_type(
           Error(InvalidBoolOperation(
             "can't compare Bool with " <> ot |> types.type_to_string,
           ))
+        types.StringType, types.StringType -> Ok(types.BoolType)
+        types.StringType, ot | ot, types.StringType ->
+          Error(InvalidStringOperation(
+            "can't compare String with " <> ot |> types.type_to_string,
+          ))
         _, _ -> Ok(types.BoolType)
       }
     }
@@ -93,6 +130,8 @@ pub fn work_type(
         types.IntType, types.IntType -> Ok(types.IntType)
         types.BoolType, _ | _, types.BoolType ->
           Error(InvalidBoolOperation("can't use a Bool in arithmetic"))
+        types.StringType, _ | _, types.StringType ->
+          Error(InvalidStringOperation("can't use a String in arithmetic"))
         _, _ -> Ok(types.FloatType)
       }
     }
@@ -103,16 +142,49 @@ fn check_pattern(
   pattern: parser.Pattern,
   og_type: types.ToyType,
   ints: set.Set(Int),
+  strs: set.Set(String),
   catch_all: Bool,
   true_seen: Bool,
   false_seen: Bool,
   line: Int,
   col: Int,
 ) -> Result(
-  #(set.Set(Int), Bool, Bool, Bool, types.Option(String)),
+  #(set.Set(Int), set.Set(String), Bool, Bool, Bool, types.Option(String)),
   CheckerError,
 ) {
   case pattern {
+    parser.StringPat(s) -> {
+      case og_type != types.StringType {
+        True ->
+          Error(InvalidCaseExpression(
+            "Expecting "
+              <> og_type |> types.type_to_string
+              <> " pattern, found String",
+            line,
+            col,
+          ))
+        False -> {
+          case catch_all {
+            True ->
+              Error(InvalidCaseExpression("Unreachable case pattern", line, col))
+            False -> {
+              case strs |> set.contains(s) {
+                True ->
+                  Error(InvalidCaseExpression(
+                    "Duplicate string pattern: " <> s,
+                    line,
+                    col,
+                  ))
+                False -> {
+                  let strs = strs |> set.insert(s)
+                  Ok(#(ints, strs, true_seen, false_seen, False, types.None))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
     parser.IntPat(v) -> {
       case og_type != types.IntType {
         True ->
@@ -137,7 +209,7 @@ fn check_pattern(
                   ))
                 False -> {
                   let ints = ints |> set.insert(v)
-                  Ok(#(ints, true_seen, false_seen, False, types.None))
+                  Ok(#(ints, strs, true_seen, false_seen, False, types.None))
                 }
               }
             }
@@ -170,7 +242,7 @@ fn check_pattern(
                         col,
                       ))
                     False -> {
-                      Ok(#(ints, True, false_seen, False, types.None))
+                      Ok(#(ints, strs, True, false_seen, False, types.None))
                     }
                   }
                 }
@@ -183,7 +255,7 @@ fn check_pattern(
                         col,
                       ))
                     False -> {
-                      Ok(#(ints, true_seen, True, False, types.None))
+                      Ok(#(ints, strs, true_seen, True, False, types.None))
                     }
                   }
                 }
@@ -193,8 +265,8 @@ fn check_pattern(
         }
       }
     }
-    parser.WildPat -> Ok(#(ints, True, True, True, types.None))
-    parser.NamePat(n) -> Ok(#(ints, True, True, True, types.Some(n)))
+    parser.WildPat -> Ok(#(ints, strs, True, True, True, types.None))
+    parser.NamePat(n) -> Ok(#(ints, strs, True, True, True, types.Some(n)))
   }
 }
 
@@ -205,6 +277,7 @@ fn check_case_clauses(
   true_seen: Bool,
   false_seen: Bool,
   ints: set.Set(Int),
+  strs: set.Set(String),
   result: types.Option(types.ToyType),
   env: Env,
   funcs: Functions,
@@ -225,11 +298,12 @@ fn check_case_clauses(
       }
     }
     [first, ..rest] -> {
-      use #(pints, ptrue_seen, pfalse_seen, pcatch_all, p_varname) <- result.try(
+      use #(pints, pstrs, ptrue_seen, pfalse_seen, pcatch_all, p_varname) <- result.try(
         check_pattern(
           first.pattern,
           og_type,
           ints,
+          strs,
           catch_all,
           true_seen,
           false_seen,
@@ -257,6 +331,7 @@ fn check_case_clauses(
             ptrue_seen,
             pfalse_seen,
             pints,
+            pstrs,
             result,
             env,
             funcs,
@@ -283,6 +358,7 @@ fn check_case_clauses(
                 ptrue_seen,
                 pfalse_seen,
                 pints,
+                pstrs,
                 result,
                 env,
                 funcs,
@@ -305,6 +381,7 @@ pub fn check_expr(
     parser.IntLit(_) -> Ok(types.IntType)
     parser.FloatLit(_) -> Ok(types.FloatType)
     parser.BoolLit(_) -> Ok(types.BoolType)
+    parser.StringLit(_) -> Ok(types.StringType)
     parser.Neg(e) -> {
       case e {
         parser.BoolLit(_) -> Error(InvalidBoolOperation("can't negate a Bool"))
@@ -325,6 +402,7 @@ pub fn check_expr(
         False,
         False,
         False,
+        set.new(),
         set.new(),
         types.None,
         env,
@@ -374,6 +452,18 @@ pub fn check_expr(
                         col,
                       ))
                     types.BoolType, types.BoolType -> Ok(Nil)
+                    types.StringType, types.StringType -> Ok(Nil)
+                    _, types.StringType ->
+                      Error(IncorrectArgType(
+                        "Incorrect argument type for "
+                          <> x.1.name
+                          <> ": expected "
+                          <> x.1.annotation |> parser.type_annotation_to_string
+                          <> ", got "
+                          <> t |> types.type_to_string,
+                        line,
+                        col,
+                      ))
                     _, types.BoolType ->
                       Error(IncorrectArgType(
                         "Incorrect argument type for "

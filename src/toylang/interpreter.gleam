@@ -14,6 +14,7 @@ pub type RunValue {
   IntValue(Int)
   FloatValue(Float)
   BoolValue(Bool)
+  StringValue(String)
 }
 
 pub type Env =
@@ -31,6 +32,7 @@ pub fn to_type(val: RunValue) -> types.ToyType {
     IntValue(_) -> types.IntType
     FloatValue(_) -> types.FloatType
     BoolValue(_) -> types.BoolType
+    StringValue(_) -> types.StringType
   }
 }
 
@@ -39,6 +41,7 @@ pub fn to_string(val: RunValue) -> String {
     IntValue(v) -> int.to_string(v)
     FloatValue(f) -> float.to_string(f)
     BoolValue(b) -> bool.to_string(b)
+    StringValue(s) -> s
   }
 }
 
@@ -47,6 +50,8 @@ fn to_float(val: RunValue) -> Float {
     IntValue(v) -> int.to_float(v)
     FloatValue(f) -> f
     BoolValue(_) -> panic as "Should never reach conversion from bool to float"
+    StringValue(_) ->
+      panic as "Should never reach conversion from string to float"
   }
 }
 
@@ -54,6 +59,7 @@ fn cast_to_float(val: RunValue) -> RunValue {
   case val {
     IntValue(v) -> FloatValue(int.to_float(v))
     BoolValue(_) -> panic as "Should never reach casting bool to float"
+    StringValue(_) -> panic as "Should never reach casting string to float"
     _ -> val
   }
 }
@@ -63,6 +69,7 @@ fn arithmetic(
   r: RunValue,
   int_fn: fn(Int, Int) -> Result(Int, EvalError),
   float_fn: fn(Float, Float) -> Result(Float, EvalError),
+  str_fn: fn(String, String) -> Result(String, EvalError),
 ) -> Result(RunValue, EvalError) {
   case l, r {
     IntValue(a), IntValue(b) -> {
@@ -71,6 +78,12 @@ fn arithmetic(
     }
     BoolValue(_), _ | _, BoolValue(_) ->
       panic as "Should never reach code that uses boolean values for arithmetic"
+    StringValue(k), StringValue(j) -> {
+      use s <- result.try(str_fn(k, j))
+      Ok(StringValue(s))
+    }
+    StringValue(_), _ | _, StringValue(_) ->
+      panic as "Should never reach code that uses string values for arithmetic beyond concatenation"
     _, _ -> {
       let fl = to_float(l)
       let fr = to_float(r)
@@ -86,6 +99,7 @@ fn comparison(
   int_fn: fn(Int, Int) -> Result(Bool, EvalError),
   float_fn: fn(Float, Float) -> Result(Bool, EvalError),
   bool_fn: fn(Bool, Bool) -> Result(Bool, EvalError),
+  str_fn: fn(String, String) -> Result(Bool, EvalError),
 ) -> Result(RunValue, EvalError) {
   case l, r {
     IntValue(a), IntValue(b) -> {
@@ -97,7 +111,13 @@ fn comparison(
       Ok(BoolValue(b))
     }
     BoolValue(_), _ | _, BoolValue(_) ->
-      Error(EvalError("Cannot compare a boolean to a numeric value"))
+      Error(EvalError("Cannot compare a boolean to a non-boolean value"))
+    StringValue(a), StringValue(b) -> {
+      use b <- result.try(str_fn(a, b))
+      Ok(BoolValue(b))
+    }
+    StringValue(_), _ | _, StringValue(_) ->
+      Error(EvalError("Cannot compare a string to a non-string value"))
     _, _ -> {
       let fl = to_float(l)
       let fr = to_float(r)
@@ -128,6 +148,7 @@ pub fn apply(
         fn(a, b) { Ok(a == b) },
         fn(a, b) { Ok(float.compare(a, b) == order.Eq) },
         fn(a, b) { Ok(a == b) },
+        fn(a, b) { Ok(a == b) },
       )
     parser.NotEq ->
       comparison(
@@ -135,6 +156,7 @@ pub fn apply(
         right,
         fn(a, b) { Ok(a != b) },
         fn(a, b) { Ok(float.compare(a, b) != order.Eq) },
+        fn(a, b) { Ok(a != b) },
         fn(a, b) { Ok(a != b) },
       )
     parser.GtEq ->
@@ -147,6 +169,7 @@ pub fn apply(
           Ok(comp == order.Eq || comp == order.Gt)
         },
         fn(_, _) { Error(EvalError("Cannot compare two booleans with >=")) },
+        fn(_, _) { Error(EvalError("Cannot compare two strings with >=")) },
       )
     parser.LtEq ->
       comparison(
@@ -158,6 +181,7 @@ pub fn apply(
           Ok(comp == order.Eq || comp == order.Lt)
         },
         fn(_, _) { Error(EvalError("Cannot compare two booleans with <=")) },
+        fn(_, _) { Error(EvalError("Cannot compare two strings with <=")) },
       )
     parser.Lt ->
       comparison(
@@ -169,6 +193,7 @@ pub fn apply(
           Ok(comp == order.Lt)
         },
         fn(_, _) { Error(EvalError("Cannot compare two booleans with <")) },
+        fn(_, _) { Error(EvalError("Cannot compare two strings with <")) },
       )
     parser.Gt ->
       comparison(
@@ -180,19 +205,34 @@ pub fn apply(
           Ok(comp == order.Gt)
         },
         fn(_, _) { Error(EvalError("Cannot compare two booleans with >")) },
+        fn(_, _) { Error(EvalError("Cannot compare two strings with >")) },
       )
     parser.Add ->
-      arithmetic(left, right, fn(a, b) { Ok(a + b) }, fn(a, b) {
-        Ok(float.add(a, b))
-      })
+      arithmetic(
+        left,
+        right,
+        fn(a, b) { Ok(a + b) },
+        fn(a, b) { Ok(float.add(a, b)) },
+        fn(a, b) { Ok(a <> b) },
+      )
     parser.Sub ->
-      arithmetic(left, right, fn(a, b) { Ok(a - b) }, fn(a, b) {
-        Ok(float.subtract(a, b))
-      })
+      arithmetic(
+        left,
+        right,
+        fn(a, b) { Ok(a - b) },
+        fn(a, b) { Ok(float.subtract(a, b)) },
+        fn(_, _) { Error(EvalError("Cannot perform subtractions on strings")) },
+      )
     parser.Mul ->
-      arithmetic(left, right, fn(a, b) { Ok(a * b) }, fn(a, b) {
-        Ok(float.multiply(a, b))
-      })
+      arithmetic(
+        left,
+        right,
+        fn(a, b) { Ok(a * b) },
+        fn(a, b) { Ok(float.multiply(a, b)) },
+        fn(_, _) {
+          Error(EvalError("Cannot perform multiplications on strings"))
+        },
+      )
     parser.Div ->
       arithmetic(
         cast_to_float(left),
@@ -205,6 +245,7 @@ pub fn apply(
           float.divide(a, b)
           |> result.replace_error(EvalError("Division by zero error"))
         },
+        fn(_, _) { Error(EvalError("Cannot perform divisions on strings")) },
       )
     parser.FloorDiv ->
       arithmetic(
@@ -221,6 +262,9 @@ pub fn apply(
           )
           Ok(float.floor(res))
         },
+        fn(_, _) {
+          Error(EvalError("Cannot perform floor divisions on strings"))
+        },
       )
     parser.Mod ->
       arithmetic(
@@ -234,6 +278,7 @@ pub fn apply(
           float.modulo(a, b)
           |> result.replace_error(EvalError("Modulo by zero error"))
         },
+        fn(_, _) { Error(EvalError("Cannot perform modulo on strings")) },
       )
     parser.Pow -> {
       case left, right {
@@ -278,6 +323,20 @@ pub fn match_clause_and_return_value(
       Error(EvalError("No clause matches with the value of the case expression"))
     [first, ..rest] -> {
       case first.pattern {
+        parser.StringPat(s) -> {
+          case StringValue(s) == value {
+            True -> {
+              use val <- result.try(eval_block(
+                first.body.lets,
+                first.body.final,
+                env,
+                funcs,
+              ))
+              Ok(val)
+            }
+            False -> match_clause_and_return_value(rest, value, env, funcs)
+          }
+        }
         parser.IntPat(p) -> {
           case IntValue(p) == value {
             True -> {
@@ -354,6 +413,7 @@ pub fn eval(
     parser.IntLit(i) -> Ok(IntValue(i))
     parser.FloatLit(f) -> Ok(FloatValue(f))
     parser.BoolLit(b) -> Ok(BoolValue(b))
+    parser.StringLit(s) -> Ok(StringValue(s))
     parser.Neg(inner) -> {
       use v <- result.try(eval(inner, env, funcs))
       case v {
@@ -361,6 +421,8 @@ pub fn eval(
         FloatValue(f) -> Ok(FloatValue(float.negate(f)))
         BoolValue(_) ->
           Error(EvalError("The result of a negation should never be a boolean"))
+        StringValue(_) ->
+          Error(EvalError("The result of a negation should never be a string"))
       }
     }
     parser.BinOp(op, left, right) -> {

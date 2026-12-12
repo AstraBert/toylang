@@ -1,7 +1,7 @@
 import gleam/dict
 import gleam/float
 import toylang/checker
-import toylang/interpreter.{BoolValue, FloatValue, IntValue}
+import toylang/interpreter.{BoolValue, FloatValue, IntValue, StringValue}
 import toylang/lexer
 import toylang/parser
 
@@ -647,4 +647,41 @@ pub fn recursion_gcd_test() {
       "let gcd = fn[a: Int, b: Int] -> Int {\ncase b {\n0 -> a\n_ -> gcd[b, a % b]\n}\n}\ngcd[48, 18]",
     )
     == [IntValue(6)]
+}
+
+// ======================= slice D: strings =======================
+
+pub fn string_literal_preserves_escaped_newline_test() {
+  assert value("\"line 1\\nline 2\"") == StringValue("line 1\nline 2")
+}
+
+pub fn string_printing_returns_contents_without_quotes_test() {
+  assert interpreter.to_string(StringValue("hello\nworld")) == "hello\nworld"
+}
+
+pub fn string_concatenation_is_left_associative_and_empty_is_identity_test() {
+  assert value("\"\" + \"a\" + \"b\"") == StringValue("ab")
+}
+
+pub fn string_equality_and_inequality_compare_contents_test() {
+  assert value("\"é\" == \"é\"") == BoolValue(True)
+  assert value("\"same\" != \"different\"") == BoolValue(True)
+}
+
+pub fn string_case_patterns_and_name_binding_test() {
+  assert value(
+      "case \"hello\" {\n\"\" -> \"empty\"\n\"hello\" -> \"greeting\"\ntext -> \"got: \" + text\n}",
+    )
+    == StringValue("greeting")
+  assert value(
+      "case \"hello\" {\n\"\" -> \"empty\"\ntext -> \"got: \" + text\n}",
+    )
+    == StringValue("got: hello")
+}
+
+pub fn string_function_argument_and_return_test() {
+  assert value(
+      "let echo = fn[text: String] -> String { text }\necho[\"hello\"]",
+    )
+    == StringValue("hello")
 }

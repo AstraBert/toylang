@@ -2,6 +2,7 @@ pub type ToyType {
   IntType
   FloatType
   BoolType
+  StringType
 }
 
 pub fn type_to_string(tp: ToyType) -> String {
@@ -9,6 +10,7 @@ pub fn type_to_string(tp: ToyType) -> String {
     IntType -> "Int"
     FloatType -> "Float"
     BoolType -> "Bool"
+    StringType -> "String"
   }
 }
 

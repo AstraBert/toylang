@@ -75,6 +75,8 @@ pub type TokenKind {
   IntNum(Int)
   /// float
   FloatNum(Float)
+  /// string
+  Str(String)
   /// + (sum)
   Plus
   /// - (subtraction and negative numbers)
@@ -165,6 +167,7 @@ pub fn to_string(kind: TokenKind) -> String {
     Boolean(b) -> bool.to_string(b)
     Case -> "case"
     Arrow -> "->"
+    Str(s) -> s
   }
 }
 
@@ -365,6 +368,16 @@ pub fn scan(
           let tokens = [token, ..tokens]
           scan(rest, line, col + 1, tokens)
         }
+        "\"" -> {
+          use #(token, more_rest, new_col) <- result.try(read_string(
+            "",
+            rest,
+            line,
+            col + 1,
+          ))
+          let tokens = [token, ..tokens]
+          scan(more_rest, line, new_col, tokens)
+        }
         _ -> {
           // variables can only start with letter
           // or underscore
@@ -434,6 +447,54 @@ pub fn read_word(
         line: line,
         col: col,
       ))
+  }
+}
+
+pub fn read_string(
+  s: String,
+  chars: List(String),
+  line: Int,
+  col: Int,
+) -> Result(#(Token, List(String), Int), LexError) {
+  case chars {
+    ["\\", ..rest] -> {
+      case rest {
+        ["\"", ..more] -> {
+          let s = s <> "\""
+          read_string(s, more, line, col + 2)
+        }
+        ["n", ..more] -> {
+          let s = s <> "\n"
+          read_string(s, more, line, col + 2)
+        }
+        ["t", ..more] -> {
+          let s = s <> "\t"
+          read_string(s, more, line, col + 2)
+        }
+        ["r", ..more] -> {
+          let s = s <> "\r"
+          read_string(s, more, line, col + 2)
+        }
+        ["\\", ..more] -> {
+          let s = s <> "\\"
+          read_string(s, more, line, col + 2)
+        }
+        _ -> Error(LexError("Unsupported escape pattern", line, col))
+      }
+    }
+    ["\"", ..rest] ->
+      Ok(#(Token(kind: Str(s), line: line, col: col), rest, col + 1))
+    [first, ..rest] -> {
+      case first {
+        "\n" | "\t" | "\r" | "\\" ->
+          Error(LexError("Unescaped pattern in string", line, col + 1))
+        _ -> {
+          let s = s <> first
+          read_string(s, rest, line, col + 1)
+        }
+      }
+    }
+    [] -> Error(LexError("Unexpected end of string", line, col))
   }
 }
 

@@ -308,6 +308,58 @@ pub fn comment_at_end_of_input_test() {
   assert positions("1 # hi") == [#(1, 1), #(1, 7)]
 }
 
+// ---------- strings ----------
+
+pub fn lex_simple_string_test() {
+  assert kinds("\"test\"") == [lexer.Str("test"), lexer.EOF]
+}
+
+pub fn lex_escaped_string_test() {
+  assert kinds("\"test with\\nescaped\\tchars and \\\\ \\r\"")
+    == [lexer.Str("test with\nescaped\tchars and \\ \r"), lexer.EOF]
+}
+
+pub fn lex_escaped_quote_in_string_test() {
+  assert kinds("\"say \\\"hi\\\"\"") == [lexer.Str("say \"hi\""), lexer.EOF]
+}
+
+pub fn lex_commented_string_test() {
+  assert kinds("\"this is a hash: #\"")
+    == [lexer.Str("this is a hash: #"), lexer.EOF]
+}
+
+pub fn lex_unescaped_line_break_in_string_is_error_test() {
+  let assert Error(lexer.LexError(message, line, col)) =
+    lexer.lex("\"line 1\nline 2\"")
+  assert message == "Unescaped pattern in string"
+  assert line == 1
+  assert col == 9
+}
+
+pub fn lex_string_positions_test() {
+  assert positions("\"test\"") == [#(1, 6), #(1, 7)]
+}
+
+pub fn lex_escaped_string_positions_test() {
+  assert positions("\"test with\\nescaped\\tchars and \\\\ \\r\"")
+    == [#(1, 37), #(1, 38)]
+}
+
+pub fn lex_unterminated_string_error_test() {
+  let assert Error(lexer.LexError(message, line, col)) = lexer.lex("\"test")
+  assert message == "Unexpected end of string"
+  assert line == 1
+  assert col == 6
+}
+
+pub fn lex_unsupported_escape_in_string_error_test() {
+  let assert Error(lexer.LexError(message, line, col)) =
+    lexer.lex("\"test\\q\"")
+  assert message == "Unsupported escape pattern"
+  assert line == 1
+  assert col == 6
+}
+
 // ---------- positions ----------
 
 pub fn columns_on_one_line_test() {

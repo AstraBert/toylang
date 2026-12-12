@@ -878,3 +878,88 @@ pub fn recursive_bool_function_uses_word_return_and_call_types_test() {
   assert list.contains(generated, "%t6 =w call $f_is_zero(l %t5)")
   assert list.contains(generated, "call $tl_print_bool(w %t2)")
 }
+
+// ======================= slice D: strings =======================
+
+pub fn string_literal_compiles_to_utf8_static_data_and_print_test() {
+  assert lines("\"é\"")
+    == [
+      "data $string1 = { b 195, b 169, b 0 }",
+      "export function w $main() {",
+      "@start",
+      "%t2 =l copy $string1",
+      "call $tl_print_string(l %t2)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn string_concatenation_compiles_to_runtime_call_test() {
+  assert body("\"a\" + \"b\"")
+    == [
+      "%t2 =l copy $string1",
+      "%t4 =l copy $string2",
+      "%t5 =l call $tl_concat(l %t2, l %t4)",
+      "call $tl_print_string(l %t5)",
+    ]
+}
+
+pub fn string_equality_and_inequality_compile_to_runtime_calls_test() {
+  assert body("\"a\" == \"b\"")
+    == [
+      "%t2 =l copy $string1",
+      "%t4 =l copy $string2",
+      "%t5 =w  call $tl_string_eq(l %t2, l %t4)",
+      "call $tl_print_bool(w %t5)",
+    ]
+  assert body("\"a\" != \"b\"")
+    == [
+      "%t2 =l copy $string1",
+      "%t4 =l copy $string2",
+      "%t5 =w  call $tl_string_eq(l %t2, l %t4)",
+      "%t6 =w xor %t5, 1",
+      "call $tl_print_bool(w %t6)",
+    ]
+}
+
+pub fn string_function_parameters_and_return_use_qbe_l_test() {
+  let generated =
+    lines("let echo = fn[text: String] -> String { text }\necho[\"hello\"]")
+  assert list.contains(generated, "function l $f_echo(l %p_text){")
+  assert list.contains(generated, "ret %p_text")
+  assert list.contains(generated, "%t3 =l call $f_echo(l %t2)")
+  assert list.contains(generated, "call $tl_print_string(l %t3)")
+}
+
+pub fn string_literals_in_different_functions_have_unique_data_labels_test() {
+  let generated =
+    lines(
+      "let first = fn[] -> String { \"first\" }\nlet second = fn[] -> String { \"second\" }\nfirst[] + second[]",
+    )
+  assert list.contains(
+    generated,
+    "data $string1 = { b 102, b 105, b 114, b 115, b 116, b 0 }",
+  )
+  assert list.contains(
+    generated,
+    "data $string2 = { b 115, b 101, b 99, b 111, b 110, b 100, b 0 }",
+  )
+  assert list.contains(generated, "%t2 =l copy $string1")
+  assert list.contains(generated, "%t2 =l copy $string2")
+}
+
+pub fn three_string_case_clauses_compile_all_branches_test() {
+  let generated =
+    lines(
+      "case \"x\" {\n\"\" -> \"empty\"\n\"x\" -> \"matched\"\n_ -> \"other\"\n}",
+    )
+  assert list.contains(generated, "@case3_arm1")
+  assert list.contains(generated, "@case3_arm2")
+  assert list.contains(generated, "@case3_done1")
+  assert list.contains(generated, "@case3_done2")
+  assert list.filter(generated, fn(line) {
+      string.contains(line, "call $tl_string_eq")
+    })
+    |> list.length
+    == 2
+}

@@ -1,0 +1,33 @@
+#>
+#> é
+#> line 1
+#> line 2
+# True
+#> é
+data $empty = { b 0 }
+data $accent = { b 195, b 169, b 0 }
+data $accent_copy = { b 195, b 169, b 0 }
+data $with_newline = { b 108, b 105, b 110, b 101, b 32, b 49, b 10, b 108, b 105, b 110, b 101, b 32, b 50, b 0 }
+
+export function w $main() {
+@start
+    %t1 =l copy $empty
+    call $tl_print_string(l %t1)
+
+    %t2 =l copy $accent
+    call $tl_print_string(l %t2)
+
+    %t3 =l copy $with_newline
+    call $tl_print_string(l %t3)
+
+    %t4 =l copy $accent
+    %t5 =l copy $accent_copy
+    %t6 =w call $tl_string_eq(l %t4, l %t5)
+    call $tl_print_bool(w %t6)
+
+    %t7 =l copy $empty
+    %t8 =l copy $accent
+    %t9 =l call $tl_concat(l %t7, l %t8)
+    call $tl_print_string(l %t9)
+    ret 0
+}

@@ -1,0 +1,12 @@
+#> hi!
+data $string1 = { b 104, b 105, b 0 }
+data $string2 = { b 33, b 0 }
+
+export function w $main() {
+@start
+    %t1 =l copy $string1
+    %t2 =l copy $string2
+    %t3 =l call $tl_concat(l %t1, l %t2)
+    call $tl_print_string(l %t3)
+    ret 0
+}
