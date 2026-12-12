@@ -14,7 +14,7 @@
   </style>
 </head>
 <body>
-  <h1>ToyLang playground (v0.2.1)</h1>
+  <h1>ToyLang playground (v0.2.2)</h1>
 
   <textarea id="code" spellcheck="false"></textarea>
   <button id="run">Run</button>
@@ -53,6 +53,26 @@
                 let n = x ** 2 + 1
                 let v = x ** 2 - 1
                 n - v
+            }
+        }
+        </pre>
+        <li>Recursion is supported, so a function can call itself. Recursion requires return type annotations:</li>
+        <pre>
+        # this compiles, because of '-> Int'
+        let fact = fn[n: Int] -> Int {
+            case n {
+                0 -> 1
+                _ -> n * fact[n - 1]
+            }
+        }
+        fact[5]
+
+        # this does not compile, because it does
+        # not have a return type annotation
+        let fact_err = fn[n: Int] {
+            case n {
+                0 -> 1
+                _ -> n * fact_err[n - 1]
             }
         }
         </pre>
