@@ -1,5 +1,3 @@
-# Covers: case
-# Expected output:
 # 3
 
 function l $f_abs(l %p_n) {

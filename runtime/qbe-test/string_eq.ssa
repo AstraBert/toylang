@@ -1,0 +1,19 @@
+# True
+# False
+data $string1 = { b 104, b 105, b 0 }
+data $string2 = { b 104, b 105, b 0 }
+data $string3 = { b 98, b 121, b 101, b 0 }
+
+export function w $main() {
+@start
+    %t1 =l copy $string1
+    %t2 =l copy $string2
+    %t3 =w call $tl_string_eq(l %t1, l %t2)
+    call $tl_print_bool(w %t3)
+
+    %t4 =l copy $string1
+    %t5 =l copy $string3
+    %t6 =w call $tl_string_eq(l %t4, l %t5)
+    call $tl_print_bool(w %t6)
+    ret 0
+}

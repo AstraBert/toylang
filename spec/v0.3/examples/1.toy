@@ -1,0 +1,29 @@
+let greeting = "Hello, " + "ToyLang!"
+greeting                         # prints Hello, ToyLang!
+
+let same = fn[a: String, b: String] -> Bool {
+    a == b
+}
+same["hello", "hello"]           # prints True
+
+let describe = fn[value: String] -> String {
+    case value {
+        "" -> "empty"
+        "hello" -> "greeting"
+        text -> "got: " + text
+    }
+}
+describe["ToyLang"]
+
+# DANGER: this function recurses
+# infinitely if it is not used with
+# "" as input (reported here only for
+# demonstration purposes)
+let recurse_string = fn[s: String] -> String {
+    case s {
+        "bb" -> s
+        _ -> recurse_string[s + "b"]
+    }
+}
+
+recurse_string[""]

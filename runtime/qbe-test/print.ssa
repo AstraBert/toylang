@@ -1,5 +1,3 @@
-# Covers: tl_print_int, tl_print_float, tl_print_bool
-# Expected output:
 # 42
 # -5
 # 3.5

@@ -1,4 +1,7 @@
-use std::ops::Div;
+use std::{
+    ffi::{CStr, CString, c_char},
+    ops::Div,
+};
 
 use num_integer::Integer;
 
@@ -13,6 +16,46 @@ pub extern "C" fn tl_print_bool(w: i32) {
         0 => println!("False"),
         _ => println!("True"),
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tl_print_string(l: *const c_char) {
+    // safety: ToyLang compiler always
+    // ensures valid UTF-8 bytes, NUL-terminated
+    let cs = unsafe { CStr::from_ptr(l) };
+    // safety: unwrap here is justified
+    // by the above
+    let s = cs.to_str().unwrap();
+    println!("{}", s)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tl_string_eq(left: *const c_char, right: *const c_char) -> i32 {
+    // safety: ToyLang compiler always
+    // ensures valid UTF-8 bytes, NUL-terminated
+    let csl = unsafe { CStr::from_ptr(left) };
+    let csr = unsafe { CStr::from_ptr(right) };
+    if csl == csr {
+        return 1;
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tl_concat(left: *const c_char, right: *const c_char) -> *mut c_char {
+    // safety: ToyLang compiler always
+    // ensures valid UTF-8 bytes, NUL-terminated
+    let csl = unsafe { CStr::from_ptr(left) };
+    let csr = unsafe { CStr::from_ptr(right) };
+
+    let sl = csl.to_str().unwrap();
+    let sr = csr.to_str().unwrap();
+
+    let s = sl.to_owned() + sr;
+    let cs = CString::new(s)
+        .expect("Expecting the string to be valid, given it was obtained from two valid strings");
+    let raw = cs.into_raw();
+    raw
 }
 
 #[unsafe(no_mangle)]

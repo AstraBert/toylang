@@ -19,8 +19,8 @@ fi
 for s in "$dir"/*.ssa; do
     name=$(basename "$s" .ssa)
 
-    # Expected stdout = the comment lines that contain only a number
-    expected=$(grep -E '^# (-?[0-9]+(\.[0-9]+)?)|True|False$' "$s" | sed 's/^# //')
+    # Expected stdout = numeric/Bool comments, or arbitrary text after "#> "
+    expected=$(grep -E '^# (-?[0-9]+(\.[0-9]+)?|True|False)$|^#> ?' "$s" | sed -E 's/^#(> ?| )//')
     expected_code=0
 
     # err_* programs print 99, then must fail with exit code 1
