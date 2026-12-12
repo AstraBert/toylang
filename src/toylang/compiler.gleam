@@ -12,7 +12,7 @@ pub type VarEnv =
   dict.Dict(String, #(String, types.ToyType))
 
 pub type FuncEnv =
-  dict.Dict(String, #(List(parser.FunctionParam), types.ToyType))
+  dict.Dict(String, #(List(parser.FunctionParam), types.Option(types.ToyType)))
 
 pub fn to_qbe_type(ct: types.ToyType) -> String {
   case ct {
@@ -312,7 +312,10 @@ pub fn compile_expr(
   case expr {
     parser.Call(name, args, line, col) -> {
       case funcs_env |> dict.get(name) {
-        Ok(#(params, ret_type)) -> {
+        Ok(#(params, ret_type_opt)) -> {
+          // this should be guaranteed by the checker
+          let assert types.Some(ret_type) = ret_type_opt
+            as "Recursion in function requires type annotations"
           use #(comp_lines, comp_temps, comp_ret_types, comp_n) <- result.try(
             compile_fn_args(args, n, [], [], [], var_env, funcs_env),
           )
@@ -672,15 +675,17 @@ fn compile_program_to_lines(
             func_env,
           )
         }
-        parser.FuncDef(name, params, body, _, _) -> {
+        parser.FuncDef(name, params, body, annotation, _, _) -> {
+          let inner_funcs = func_env |> dict.insert(name, #(params, annotation))
           use #(func_lines, ret_type) <- result.try(compile_func(
             name,
             params,
             body,
-            func_env,
+            inner_funcs,
           ))
           let function_lines = function_lines |> list.append(func_lines)
-          let func_env = dict.insert(func_env, name, #(params, ret_type))
+          let func_env =
+            dict.insert(func_env, name, #(params, types.Some(ret_type)))
           compile_program_to_lines(
             rest,
             lines,

@@ -461,3 +461,60 @@ pub fn case_clauses_must_have_same_result_type_test() {
   assert message
     == "Clauses have different result types, expecting Int, found Float"
 }
+
+// ---------- slice C: recursion ----------
+
+pub fn function_annotation_and_return_type_disagree_test() {
+  let assert Error(checker.ConflictingReturnType(message, _, _)) =
+    check("let is_square = fn[x: Int, y: Int] -> Bool { x**2 + y }")
+  assert message
+    == "Function is_square is annotated as returning Bool, but is inferred as returning Int"
+}
+
+pub fn function_annotation_and_return_type_agree_test() {
+  assert is_ok("let area = fn[w: Float, h: Float] -> Float { w * h }")
+}
+
+pub fn recursion_needs_return_type_test() {
+  let assert Error(checker.RecursionNeedsReturnType(message, _, _)) =
+    check(
+      "let add_until_positive = fn[x: Int] { case x >= 0 {\nTrue -> x\nFalse -> add_until_positive[x+1]\n} }",
+    )
+  assert message
+    == "Function add_until_positive calls itself, so it needs to be annotated with a return type (fn[...] -> Type)"
+}
+
+pub fn recursion_with_return_type_test() {
+  assert is_ok(
+    "let add_until_positive = fn[x: Int] -> Int { case x >= 0 {\nTrue -> x\nFalse -> add_until_positive[x+1]\n} }",
+  )
+}
+
+pub fn factorial_recursion_is_accepted_test() {
+  assert is_ok(
+    "let fact = fn[n: Int] -> Int {\ncase n {\n0 -> 1\n_ -> n * fact[n - 1]\n}\n}\nfact[5]",
+  )
+}
+
+pub fn recursive_bool_return_type_is_available_in_self_call_test() {
+  assert is_ok(
+    "let is_zero = fn[n: Int] -> Bool {\ncase n {\n0 -> True\n_ -> is_zero[n - 1] == True\n}\n}\nis_zero[3]",
+  )
+}
+
+pub fn function_without_recursion_can_omit_return_annotation_test() {
+  assert is_ok("let square = fn[n: Int] { n * n }\nsquare[4]")
+}
+
+pub fn annotation_mismatch_reports_function_and_both_types_test() {
+  let assert Error(checker.ConflictingReturnType(message, _, _)) =
+    check("let value = fn[] -> Float { True }")
+  assert message
+    == "Function value is annotated as returning Float, but is inferred as returning Bool"
+}
+
+pub fn recursion_to_later_function_is_not_mutual_recursion_test() {
+  assert is_error(
+    "let first = fn[n: Int] -> Int {\ncase n {\n0 -> 0\n_ -> second[n - 1]\n}\n}\nlet second = fn[n: Int] -> Int { n }",
+  )
+}

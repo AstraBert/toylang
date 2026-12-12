@@ -613,3 +613,38 @@ pub fn nested_case_sign_positive_test() {
     )
     == [IntValue(1)]
 }
+
+pub fn recursion_simple_test() {
+  assert run(
+      "let add_until_positive = fn[x: Int] -> Int { case x >= 0 {\nTrue -> x\nFalse -> add_until_positive[x+1]\n} }\nadd_until_positive[-4]",
+    )
+    == [IntValue(0)]
+}
+
+pub fn recursion_factorial_base_case_test() {
+  assert run(
+      "let fact = fn[n: Int] -> Int {\ncase n {\n0 -> 1\n_ -> n * fact[n - 1]\n}\n}\nfact[0]",
+    )
+    == [IntValue(1)]
+}
+
+pub fn recursion_factorial_test() {
+  assert run(
+      "let fact = fn[n: Int] -> Int {\ncase n {\n0 -> 1\n_ -> n * fact[n - 1]\n}\n}\nfact[5]",
+    )
+    == [IntValue(120)]
+}
+
+pub fn recursion_fib_test() {
+  assert run(
+      "let fib = fn[n: Int] -> Int {\ncase n < 2 {\nTrue -> n\nFalse -> fib[n - 1] + fib[n - 2]\n}\n}\nfib[10]",
+    )
+    == [IntValue(55)]
+}
+
+pub fn recursion_gcd_test() {
+  assert run(
+      "let gcd = fn[a: Int, b: Int] -> Int {\ncase b {\n0 -> a\n_ -> gcd[b, a % b]\n}\n}\ngcd[48, 18]",
+    )
+    == [IntValue(6)]
+}

@@ -13,6 +13,8 @@ pub type CheckerError {
   IsAVariable(String, Int, Int)
   IncorrectArity(String, Int, Int)
   IncorrectArgType(String, Int, Int)
+  ConflictingReturnType(String, Int, Int)
+  RecursionNeedsReturnType(String, Int, Int)
   ConflictingParamName(String, Int, Int)
   InvalidBoolOperation(String)
   InvalidCaseExpression(String, Int, Int)
@@ -22,7 +24,7 @@ pub type Env =
   dict.Dict(String, types.ToyType)
 
 pub type Functions =
-  dict.Dict(String, #(List(parser.FunctionParam), types.ToyType))
+  dict.Dict(String, #(List(parser.FunctionParam), types.Option(types.ToyType)))
 
 pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
   case error {
@@ -35,6 +37,8 @@ pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
     IncorrectArgType(_, line, col) -> #(line, col)
     InvalidBoolOperation(_) -> #(0, 0)
     InvalidCaseExpression(_, line, col) -> #(line, col)
+    ConflictingReturnType(_, line, col) -> #(line, col)
+    RecursionNeedsReturnType(_, line, col) -> #(line, col)
   }
 }
 
@@ -49,6 +53,8 @@ pub fn get_error_message(error: CheckerError) -> String {
     IncorrectArgType(message, _, _) -> message
     InvalidBoolOperation(message) -> message
     InvalidCaseExpression(message, _, _) -> message
+    ConflictingReturnType(message, _, _) -> message
+    RecursionNeedsReturnType(message, _, _) -> message
   }
 }
 
@@ -383,7 +389,19 @@ pub fn check_expr(
                   }
                 })
               case res {
-                Ok(_) -> Ok(return_type)
+                Ok(_) -> {
+                  case return_type {
+                    types.None ->
+                      Error(RecursionNeedsReturnType(
+                        "Function "
+                          <> name
+                          <> " calls itself, so it needs to be annotated with a return type (fn[...] -> Type)",
+                        line,
+                        col,
+                      ))
+                    types.Some(tp) -> Ok(tp)
+                  }
+                }
                 Error(e) -> Error(e)
               }
             }
@@ -484,7 +502,7 @@ pub fn check_stmt(
         }
       }
     }
-    parser.FuncDef(name, params, body, line, col) -> {
+    parser.FuncDef(name, params, body, annotation, line, col) -> {
       case
         result.is_ok(dict.get(funcs, name)) || result.is_ok(dict.get(env, name))
       {
@@ -514,15 +532,37 @@ pub fn check_stmt(
                     #(x.name, x.annotation |> parser.type_annotation_to_type)
                   }),
                 )
-              let inner_funcs: Functions = funcs
+              let inner_funcs: Functions =
+                funcs |> dict.insert(name, #(params, annotation))
               use return_type <- result.try(check_block(
                 body.lets,
                 body.final,
                 inner_env,
                 inner_funcs,
               ))
-              let funcs = dict.insert(funcs, name, #(params, return_type))
-              Ok(#(env, funcs))
+              case
+                types.is_some(annotation)
+                && types.unsafe_unwrap_option(annotation) != return_type
+              {
+                True ->
+                  Error(ConflictingReturnType(
+                    "Function "
+                      <> name
+                      <> " is annotated as returning "
+                      <> annotation
+                    |> types.unsafe_unwrap_option
+                    |> types.type_to_string
+                      <> ", but is inferred as returning "
+                      <> return_type |> types.type_to_string,
+                    line,
+                    col,
+                  ))
+                False -> {
+                  let funcs =
+                    dict.insert(funcs, name, #(params, types.Some(return_type)))
+                  Ok(#(env, funcs))
+                }
+              }
             }
           }
         }

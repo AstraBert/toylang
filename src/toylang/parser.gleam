@@ -71,8 +71,15 @@ pub type Stmt {
   ExprStmt(Expr)
   /// A variable assignment statement (name, expression, line, column)
   Let(String, Expr, Int, Int)
-  /// A function declaration statement (name, parameters, body, line, column)
-  FuncDef(String, List(FunctionParam), FunctionBody, Int, Int)
+  /// A function declaration statement (name, parameters, body, return_type, line, column)
+  FuncDef(
+    String,
+    List(FunctionParam),
+    FunctionBody,
+    types.Option(types.ToyType),
+    Int,
+    Int,
+  )
 }
 
 /// Parsing error
@@ -291,7 +298,10 @@ pub fn parse_func_def_after_name(
     [lexer.Token(kind: lexer.LSquare, line: _, col: _), ..rest] -> {
       case rest {
         [lexer.Token(kind: lexer.RSquare, line: _, col: _), ..other] -> {
-          case other {
+          use #(ret_type, ret_other) <- result.try(get_return_type_if_exist(
+            other,
+          ))
+          case ret_other {
             [lexer.Token(kind: lexer.LBrace, line: _, col: _), ..more] -> {
               use #(lets, final, more_more) <- result.try(parse_block(more, []))
               Ok(#(
@@ -299,6 +309,7 @@ pub fn parse_func_def_after_name(
                   name,
                   [],
                   FunctionBody(lets, types.unsafe_unwrap_option(final)),
+                  ret_type,
                   line,
                   col,
                 ),
@@ -317,7 +328,10 @@ pub fn parse_func_def_after_name(
         }
         _ -> {
           use #(params, other) <- result.try(parse_parameters(rest, []))
-          case other {
+          use #(ret_type, ret_other) <- result.try(get_return_type_if_exist(
+            other,
+          ))
+          case ret_other {
             [lexer.Token(kind: lexer.LBrace, line: _, col: _), ..more] -> {
               use #(lets, final, more_more) <- result.try(parse_block(more, []))
               Ok(#(
@@ -325,6 +339,7 @@ pub fn parse_func_def_after_name(
                   name,
                   params,
                   FunctionBody(lets, types.unsafe_unwrap_option(final)),
+                  ret_type,
                   line,
                   col,
                 ),
@@ -443,6 +458,23 @@ fn expect_token(
       }
     }
     [] -> Error(Empty)
+  }
+}
+
+fn get_return_type_if_exist(
+  tokens: List(lexer.Token),
+) -> Result(#(types.Option(types.ToyType), List(lexer.Token)), ParseError) {
+  case tokens {
+    [
+      lexer.Token(kind: lexer.Arrow, line: _, col: _),
+      lexer.Token(kind: lexer.Ident(ann), line: l, col: c),
+      ..rest
+    ] -> {
+      use annot <- result.try(type_annotation_from_string(ann, l, c))
+      let tp = type_annotation_to_type(annot)
+      Ok(#(types.Some(tp), rest))
+    }
+    _ -> Ok(#(types.None, tokens))
   }
 }
 
