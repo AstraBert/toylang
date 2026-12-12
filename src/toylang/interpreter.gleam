@@ -465,7 +465,7 @@ pub fn eval_program(
           let env = dict.insert(env, name, val)
           eval_program(rest, env, funcs, values)
         }
-        parser.FuncDef(name, params, body, _, _) -> {
+        parser.FuncDef(name, params, body, _, _, _) -> {
           let funcs = dict.insert(funcs, name, #(params, body))
           eval_program(rest, env, funcs, values)
         }

@@ -1,0 +1,23 @@
+let add_until_positive = fn[x: Int] -> Int {
+    case x >= 0 {
+        True -> x
+        False -> add_until_positive[x+1]
+    }
+}
+add_until_positive[-4]
+
+let fib = fn[n: Int] -> Int {
+    case n < 2 {
+        True -> n
+        False -> fib[n - 1] + fib[n - 2]
+    }
+}
+fib[10]
+
+let gcd = fn[a: Int, b: Int] -> Int {
+    case b {
+        0 -> a
+        _ -> gcd[b, a % b]
+    }
+}
+gcd[48, 18]

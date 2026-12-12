@@ -4,6 +4,7 @@ import toylang/parser.{
   FloorDiv, FuncDef, FunctionBody, FunctionParam, Gt, GtEq, IntAnn, IntLit, Let,
   Lt, LtEq, Mod, Mul, Neg, NotEq, Pow, Sub, Var,
 }
+import toylang/types
 
 // ---------- helpers (the only place that knows your function names) ----------
 
@@ -169,6 +170,7 @@ pub fn bool_parameter_annotation_test() {
       "identity",
       [FunctionParam("flag", BoolAnn)],
       FunctionBody([], BoolLit(True)),
+      types.None,
       _,
       _,
     ),
@@ -269,6 +271,7 @@ pub fn nested_case_expression_parse_test() {
           _,
         ),
       ),
+      types.None,
       _,
       _,
     ),
@@ -397,6 +400,7 @@ pub fn function_definition_with_one_parameter_test() {
       "double",
       [FunctionParam("n", IntAnn)],
       FunctionBody([], BinOp(Mul, Var("n", _, _), IntLit(2))),
+      types.None,
       _,
       _,
     ),
@@ -404,7 +408,7 @@ pub fn function_definition_with_one_parameter_test() {
 }
 
 pub fn function_definition_with_no_parameters_test() {
-  let assert [FuncDef("one", [], FunctionBody([], IntLit(1)), _, _)] =
+  let assert [FuncDef("one", [], FunctionBody([], IntLit(1)), types.None, _, _)] =
     parse("let one = fn[] { 1 }")
 }
 
@@ -414,10 +418,53 @@ pub fn function_definition_with_multiple_typed_parameters_test() {
       "area",
       [FunctionParam("w", IntAnn), FunctionParam("h", FloatAnn)],
       FunctionBody([], BinOp(Mul, Var("w", _, _), Var("h", _, _))),
+      types.None,
       _,
       _,
     ),
   ] = parse("let area = fn[w: Int, h: Float] { w * h }")
+}
+
+pub fn function_definition_with_int_return_type_test() {
+  let assert [
+    FuncDef(
+      "area",
+      [FunctionParam("w", IntAnn), FunctionParam("h", IntAnn)],
+      FunctionBody([], BinOp(Mul, Var("w", _, _), Var("h", _, _))),
+      types.Some(types.IntType),
+      _,
+      _,
+    ),
+  ] = parse("let area = fn[w: Int, h: Int] -> Int { w * h }")
+}
+
+pub fn function_definition_with_float_return_type_test() {
+  let assert [
+    FuncDef(
+      "area",
+      [FunctionParam("w", IntAnn), FunctionParam("h", FloatAnn)],
+      FunctionBody([], BinOp(Mul, Var("w", _, _), Var("h", _, _))),
+      types.Some(types.FloatType),
+      _,
+      _,
+    ),
+  ] = parse("let area = fn[w: Int, h: Float] -> Float { w * h }")
+}
+
+pub fn function_definition_with_bool_return_type_test() {
+  let assert [
+    FuncDef(
+      "is_square",
+      [FunctionParam("x", IntAnn), FunctionParam("y", IntAnn)],
+      FunctionBody(
+        [],
+        BinOp(EqEq, BinOp(Pow, Var("x", _, _), IntLit(2)), Var("y", _, _)),
+      ),
+      types.Some(types.BoolType),
+      _,
+      _,
+    ),
+  ] = parse("let is_square = fn[x: Int, y: Int] -> Bool { x**2 == y }")
 }
 
 pub fn function_definition_with_local_let_and_final_expression_test() {
@@ -429,6 +476,7 @@ pub fn function_definition_with_local_let_and_final_expression_test() {
         [Let("b", BinOp(Add, Var("a", _, _), IntLit(1)), _, _)],
         BinOp(Mul, Var("b", _, _), IntLit(2)),
       ),
+      types.None,
       _,
       _,
     ),
@@ -666,4 +714,69 @@ pub fn equals_without_let_test() {
 pub fn error_in_a_let_on_the_second_line_test() {
   // "let a = 1\nlet b =": EOF on line 2, col 8
   assert error_position("let a = 1\nlet b =") == #(2, 8)
+}
+
+// ----------- errors in functions ----------------
+
+pub fn unsupported_return_type_test() {
+  let assert Ok(tokens) =
+    lexer.lex("let is_square = fn[x: Int, y: Int] -> Boolean { x**2 == y }")
+  let assert Error(parser.Parsing(message: message, line: line, col: col)) =
+    parser.parse_program(tokens, [])
+  assert line == 1
+  assert col == 39
+  assert message == "Unknown type annotation: Boolean"
+}
+
+pub fn factorial_function_definition_and_call_parse_test() {
+  let assert [
+    FuncDef(
+      "fact",
+      [FunctionParam("n", IntAnn)],
+      FunctionBody(
+        [],
+        parser.Case(
+          Var("n", _, _),
+          [
+            parser.Clause(parser.IntPat(0), FunctionBody([], IntLit(1)), _, _),
+            parser.Clause(
+              parser.WildPat,
+              FunctionBody(
+                [],
+                BinOp(
+                  Mul,
+                  Var("n", _, _),
+                  Call("fact", [BinOp(Sub, Var("n", _, _), IntLit(1))], _, _),
+                ),
+              ),
+              _,
+              _,
+            ),
+          ],
+          _,
+          _,
+        ),
+      ),
+      types.Some(types.IntType),
+      _,
+      _,
+    ),
+    ExprStmt(Call("fact", [IntLit(5)], _, _)),
+  ] =
+    parse(
+      "let fact = fn[n: Int] -> Int {\ncase n {\n0 -> 1\n_ -> n * fact[n - 1]\n}\n}\nfact[5]",
+    )
+}
+
+pub fn zero_argument_function_return_annotation_parses_test() {
+  let assert [
+    FuncDef(
+      "always_true",
+      [],
+      FunctionBody([], BoolLit(True)),
+      types.Some(types.BoolType),
+      _,
+      _,
+    ),
+  ] = parse("let always_true = fn[] -> Bool { True }")
 }

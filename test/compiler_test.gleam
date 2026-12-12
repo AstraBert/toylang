@@ -830,3 +830,51 @@ pub fn bool_case_compiles_boolean_condition_test() {
       "call $tl_print_int(l %t5)",
     ]
 }
+
+// ======================= slice C: recursion =======================
+
+pub fn factorial_recursion_compiles_with_annotated_signature_test() {
+  assert lines(
+      "let fact = fn[n: Int] -> Int {\ncase n {\n0 -> 1\n_ -> n * fact[n - 1]\n}\n}\nfact[5]",
+    )
+    == [
+      "function l $f_fact(l %p_n){",
+      "@start",
+      "%t2 =w ceql %p_n, 0",
+      "jnz %t2, @case1_arm1, @case1_next1",
+      "@case1_arm1",
+      "%t3 =l copy 1",
+      "jmp @case1_done1",
+      "@case1_done1",
+      "jmp @case1_end",
+      "@case1_next1",
+      "%t4 =l copy 1",
+      "%t5 =l sub %p_n, %t4",
+      "%t6 =l call $f_fact(l %t5)",
+      "%t7 =l mul %p_n, %t6",
+      "jmp @case1_done2",
+      "@case1_done2",
+      "jmp @case1_end",
+      "@case1_end",
+      "%t8 =l phi @case1_done1 %t3, @case1_done2 %t7",
+      "ret %t8",
+      "}",
+      "export function w $main() {",
+      "@start",
+      "%t1 =l copy 5",
+      "%t2 =l call $f_fact(l %t1)",
+      "call $tl_print_int(l %t2)",
+      "ret 0",
+      "}",
+    ]
+}
+
+pub fn recursive_bool_function_uses_word_return_and_call_types_test() {
+  let generated =
+    lines(
+      "let is_zero = fn[n: Int] -> Bool {\ncase n {\n0 -> True\n_ -> is_zero[n - 1] == True\n}\n}\nis_zero[3]",
+    )
+  assert list.contains(generated, "function w $f_is_zero(l %p_n){")
+  assert list.contains(generated, "%t6 =w call $f_is_zero(l %t5)")
+  assert list.contains(generated, "call $tl_print_bool(w %t2)")
+}
