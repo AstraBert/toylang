@@ -1,3 +1,4 @@
+import gleam/string
 import gleam/list
 import gleam/result
 import toylang/lexer
@@ -66,6 +67,8 @@ pub type Expr {
   Var(String, Int, Int)
   /// Function call (name, arguments, line, col)
   Call(String, List(Expr), Int, Int)
+  /// Qualified function call (module name, function name, arguments, line, col)
+  QualifiedCall(String, String, List(Expr), Int, Int)
   /// A case expression for pattern matching and conditionals (subject, clauses, line, col)
   Case(Expr, List(Clause), Int, Int)
 }
@@ -84,6 +87,8 @@ pub type Stmt {
     Int,
     Int,
   )
+  /// An import declaration (import string, alias, line, column)
+  ImportDecl(String, types.Option(String), Int, Int)
 }
 
 /// Parsing error
@@ -126,6 +131,47 @@ pub fn type_annotation_to_string(tp: TypeAnnotation) -> String {
     FloatAnn -> "Float"
     BoolAnn -> "Bool"
     StringAnn -> "String"
+  }
+}
+
+pub fn parse_import(tokens: List(lexer.Token), import_str: String, alias: types.Option(String)) -> Result(#(Stmt, List(lexer.Token)), ParseError) {
+  case tokens {
+    [] -> Error(Empty)
+    [lexer.Token(kind: lexer.Newline, line: l, col: c), ..rest] -> {
+      case import_str {
+        "" -> Error(Parsing(message: "Import statement is empty", line: l, col: c))
+        _ -> {
+          case import_str |> string.ends_with(".") {
+            True -> Ok(#(ImportDecl(import_str, alias, l, c), rest))
+            False -> Error(Parsing("Imported module name cannot end in `.`", line: l, col: c))
+          }
+        }
+      }
+    }
+    [lexer.Token(kind: lexer.Ident(s), line: _, col: _), ..rest] -> {
+      let import_str = import_str <> s
+      parse_import(rest, import_str, alias)
+    }
+    [lexer.Token(kind: lexer.Dot, line: _, col: _), ..rest] -> {
+      let import_str = import_str <> "."
+      parse_import(rest, import_str, alias)
+    }
+    [lexer.Token(kind: lexer.AsImport, line: _, col: _), ..rest] -> {
+      case rest {
+        [] -> Error(Empty)
+        [lexer.Token(kind: lexer.Ident(a), line: _, col: _), lexer.Token(kind: lexer.Newline, line: l, col: c), ..more] -> case import_str {
+          "" -> Error(Parsing(message: "Import statement is empty, but an alias is provided", line: l, col: c))
+          _ -> {
+            case import_str |> string.ends_with(".") {
+              False -> Ok(#(ImportDecl(import_str, types.Some(a), l, c), more))
+              True -> Error(Parsing("Imported module name cannot end in `.`", line: l, col: c))
+            }
+          }
+        }
+        [first, ..] -> Error(Parsing(message: "Unexpected token " <> first.kind |> lexer.to_string <> ". Expecting the alias name and a newline after `as`", line: first.line, col: first.col))
+      }
+    }
+    [first, ..] -> Error(Parsing(message: "Unexpected token " <> first.kind |> lexer.to_string <> " in import statement", line: first.line, col: first.col))
   }
 }
 
@@ -185,6 +231,12 @@ pub fn parse_atom(
                 parse_call_args(other, []),
               )
               Ok(#(Call(n, args, line, col), more))
+            }
+            [lexer.Token(kind: lexer.Dot, line: _, col: _), lexer.Token(kind: lexer.Ident(f), line: _, col: _), ..other] -> {
+              use #(args, more, line, col) <- result.try(
+                parse_call_args(other, []),
+              )
+              Ok(#(QualifiedCall(n, f, args, line, col), more))
             }
             _ -> Ok(#(Var(n, first.line, first.col), rest))
           }
