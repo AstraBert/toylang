@@ -444,10 +444,18 @@ pub fn read_word(
         ["c", "a", "s", "e"] ->
           Ok(#(Token(kind: Case, line: line, col: col), rest, list.length(word)))
         ["i", "m", "p", "o", "r", "t"] -> {
-          Ok(#(Token(kind: Import, line: line, col: col), rest, list.length(word)))
+          Ok(#(
+            Token(kind: Import, line: line, col: col),
+            rest,
+            list.length(word),
+          ))
         }
         ["a", "s"] -> {
-          Ok(#(Token(kind: AsImport, line: line, col: col), rest, list.length(word)))
+          Ok(#(
+            Token(kind: AsImport, line: line, col: col),
+            rest,
+            list.length(word),
+          ))
         }
         _ ->
           Ok(#(

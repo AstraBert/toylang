@@ -5,6 +5,7 @@ import gleam/int
 import gleam/list
 import gleam/order
 import gleam/result
+import toylang/module
 import toylang/parser
 import toylang/types
 
@@ -317,6 +318,7 @@ pub fn match_clause_and_return_value(
   value: RunValue,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
 ) -> Result(RunValue, EvalError) {
   case clauses {
     [] ->
@@ -331,10 +333,12 @@ pub fn match_clause_and_return_value(
                 first.body.final,
                 env,
                 funcs,
+                cur_mod,
               ))
               Ok(val)
             }
-            False -> match_clause_and_return_value(rest, value, env, funcs)
+            False ->
+              match_clause_and_return_value(rest, value, env, funcs, cur_mod)
           }
         }
         parser.IntPat(p) -> {
@@ -345,10 +349,12 @@ pub fn match_clause_and_return_value(
                 first.body.final,
                 env,
                 funcs,
+                cur_mod,
               ))
               Ok(val)
             }
-            False -> match_clause_and_return_value(rest, value, env, funcs)
+            False ->
+              match_clause_and_return_value(rest, value, env, funcs, cur_mod)
           }
         }
         parser.BoolPat(p) -> {
@@ -359,10 +365,12 @@ pub fn match_clause_and_return_value(
                 first.body.final,
                 env,
                 funcs,
+                cur_mod,
               ))
               Ok(val)
             }
-            False -> match_clause_and_return_value(rest, value, env, funcs)
+            False ->
+              match_clause_and_return_value(rest, value, env, funcs, cur_mod)
           }
         }
         parser.WildPat -> {
@@ -371,6 +379,7 @@ pub fn match_clause_and_return_value(
             first.body.final,
             env,
             funcs,
+            cur_mod,
           ))
           Ok(val)
         }
@@ -381,6 +390,7 @@ pub fn match_clause_and_return_value(
             first.body.final,
             arm_env,
             funcs,
+            cur_mod,
           ))
           Ok(val)
         }
@@ -393,6 +403,7 @@ pub fn eval(
   expr: parser.Expr,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
 ) -> Result(RunValue, EvalError) {
   case expr {
     parser.Var(name, line, col) -> {
@@ -415,7 +426,7 @@ pub fn eval(
     parser.BoolLit(b) -> Ok(BoolValue(b))
     parser.StringLit(s) -> Ok(StringValue(s))
     parser.Neg(inner) -> {
-      use v <- result.try(eval(inner, env, funcs))
+      use v <- result.try(eval(inner, env, funcs, cur_mod))
       case v {
         IntValue(n) -> Ok(IntValue(-n))
         FloatValue(f) -> Ok(FloatValue(float.negate(f)))
@@ -426,25 +437,36 @@ pub fn eval(
       }
     }
     parser.BinOp(op, left, right) -> {
-      use l <- result.try(eval(left, env, funcs))
-      use r <- result.try(eval(right, env, funcs))
+      use l <- result.try(eval(left, env, funcs, cur_mod))
+      use r <- result.try(eval(right, env, funcs, cur_mod))
       apply(op, l, r)
     }
     parser.Case(subject, clauses, _, _) -> {
-      use sval <- result.try(eval(subject, env, funcs))
+      use sval <- result.try(eval(subject, env, funcs, cur_mod))
       use val <- result.try(match_clause_and_return_value(
         clauses,
         sval,
         env,
         funcs,
+        cur_mod,
       ))
       Ok(val)
+    }
+    parser.QualifiedCall(alias, fn_name, args, line, col) -> {
+      case cur_mod.imports |> dict.get(alias) {
+        Ok(fns) -> {
+          todo
+        }
+        Error(_) -> {
+          todo
+        }
+      }
     }
     parser.Call(name, args, line, col) -> {
       case dict.get(funcs, name) {
         Ok(#(params, fn_body)) -> {
           use evaluated <- result.try(
-            args |> list.try_map(fn(x) { eval(x, env, funcs) }),
+            args |> list.try_map(fn(x) { eval(x, env, funcs, cur_mod) }),
           )
           use converted <- result.try(
             evaluated
@@ -473,7 +495,7 @@ pub fn eval(
               |> list.zip(params)
               |> list.map(fn(x) { #(x.1.name, x.0) }),
             )
-          eval_block(fn_body.lets, fn_body.final, inner_env, funcs)
+          eval_block(fn_body.lets, fn_body.final, inner_env, funcs, cur_mod)
         }
         Error(_) ->
           Error(EvalError(
@@ -495,14 +517,15 @@ fn eval_block(
   final: parser.Expr,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
 ) -> Result(RunValue, EvalError) {
   case lets {
-    [] -> eval(final, env, funcs)
+    [] -> eval(final, env, funcs, cur_mod)
     [first, ..rest] -> {
       let assert parser.Let(name, expr, _, _) = first
-      use v <- result.try(eval(expr, env, funcs))
+      use v <- result.try(eval(expr, env, funcs, cur_mod))
       let env = dict.insert(env, name, v)
-      eval_block(rest, final, env, funcs)
+      eval_block(rest, final, env, funcs, cur_mod)
     }
   }
 }
@@ -511,6 +534,7 @@ pub fn eval_program(
   exprs: List(parser.Stmt),
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
   values: List(RunValue),
 ) -> Result(List(RunValue), EvalError) {
   case exprs {
@@ -518,18 +542,21 @@ pub fn eval_program(
     [first, ..rest] -> {
       case first {
         parser.ExprStmt(e) -> {
-          use val <- result.try(eval(e, env, funcs))
+          use val <- result.try(eval(e, env, funcs, cur_mod))
           let values = [val, ..values]
-          eval_program(rest, env, funcs, values)
+          eval_program(rest, env, funcs, cur_mod, values)
         }
         parser.Let(name, e, _, _) -> {
-          use val <- result.try(eval(e, env, funcs))
+          use val <- result.try(eval(e, env, funcs, cur_mod))
           let env = dict.insert(env, name, val)
-          eval_program(rest, env, funcs, values)
+          eval_program(rest, env, funcs, cur_mod, values)
         }
         parser.FuncDef(name, params, body, _, _, _) -> {
           let funcs = dict.insert(funcs, name, #(params, body))
-          eval_program(rest, env, funcs, values)
+          eval_program(rest, env, funcs, cur_mod, values)
+        }
+        parser.ImportDecl(_, _, _, _) -> {
+          eval_program(rest, env, funcs, cur_mod, values)
         }
       }
     }
