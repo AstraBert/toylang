@@ -1,0 +1,5 @@
+import std.string as string
+
+string.length["café"]
+string.at["café", 2]
+string.slice["café", 1, 3]

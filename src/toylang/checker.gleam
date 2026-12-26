@@ -3,7 +3,9 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/set
+import toylang/module
 import toylang/parser
+import toylang/std
 import toylang/types
 
 pub type CheckerError {
@@ -19,6 +21,8 @@ pub type CheckerError {
   InvalidBoolOperation(String)
   InvalidStringOperation(String)
   InvalidCaseExpression(String, Int, Int)
+  ModuleNotFound(String, Int, Int)
+  EntryModAsLib(String, Int, Int)
 }
 
 pub type Env =
@@ -26,6 +30,9 @@ pub type Env =
 
 pub type Functions =
   dict.Dict(String, #(List(parser.FunctionParam), types.Option(types.ToyType)))
+
+pub type Modules =
+  dict.Dict(module.ModuleId, module.Module)
 
 pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
   case error {
@@ -41,6 +48,8 @@ pub fn get_error_position(error: CheckerError) -> #(Int, Int) {
     InvalidCaseExpression(_, line, col) -> #(line, col)
     ConflictingReturnType(_, line, col) -> #(line, col)
     RecursionNeedsReturnType(_, line, col) -> #(line, col)
+    ModuleNotFound(_, line, col) -> #(line, col)
+    EntryModAsLib(_, line, col) -> #(line, col)
   }
 }
 
@@ -58,6 +67,8 @@ pub fn get_error_message(error: CheckerError) -> String {
     ConflictingReturnType(message, _, _) -> message
     RecursionNeedsReturnType(message, _, _) -> message
     InvalidStringOperation(message) -> message
+    ModuleNotFound(message, _, _) -> message
+    EntryModAsLib(message, _, _) -> message
   }
 }
 
@@ -281,6 +292,8 @@ fn check_case_clauses(
   result: types.Option(types.ToyType),
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
   line: Int,
   col: Int,
 ) -> Result(types.Option(types.ToyType), CheckerError) {
@@ -320,6 +333,8 @@ fn check_case_clauses(
         first.body.final,
         arm_env,
         funcs,
+        cur_mod,
+        modules,
       ))
       case result {
         types.None -> {
@@ -335,6 +350,8 @@ fn check_case_clauses(
             result,
             env,
             funcs,
+            cur_mod,
+            modules,
             line,
             col,
           )
@@ -362,6 +379,8 @@ fn check_case_clauses(
                 result,
                 env,
                 funcs,
+                cur_mod,
+                modules,
                 line,
                 col,
               )
@@ -376,6 +395,8 @@ pub fn check_expr(
   expr: parser.Expr,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(types.ToyType, CheckerError) {
   case expr {
     parser.IntLit(_) -> Ok(types.IntType)
@@ -385,17 +406,17 @@ pub fn check_expr(
     parser.Neg(e) -> {
       case e {
         parser.BoolLit(_) -> Error(InvalidBoolOperation("can't negate a Bool"))
-        _ -> check_expr(e, env, funcs)
+        _ -> check_expr(e, env, funcs, cur_mod, modules)
       }
     }
     parser.BinOp(op, l, r) -> {
-      use lt <- result.try(check_expr(l, env, funcs))
-      use rt <- result.try(check_expr(r, env, funcs))
+      use lt <- result.try(check_expr(l, env, funcs, cur_mod, modules))
+      use rt <- result.try(check_expr(r, env, funcs, cur_mod, modules))
       use tp <- result.try(work_type(op, lt, rt))
       Ok(tp)
     }
     parser.Case(subject, clauses, l, r) -> {
-      use st <- result.try(check_expr(subject, env, funcs))
+      use st <- result.try(check_expr(subject, env, funcs, cur_mod, modules))
       use result <- result.try(check_case_clauses(
         clauses,
         st,
@@ -407,6 +428,8 @@ pub fn check_expr(
         types.None,
         env,
         funcs,
+        cur_mod,
+        modules,
         l,
         r,
       ))
@@ -429,6 +452,247 @@ pub fn check_expr(
         }
       }
     }
+    parser.QualifiedCall(alias, fn_name, args, line, col) -> {
+      case cur_mod.imports |> dict.get(alias) {
+        Ok(mod) -> {
+          case modules |> dict.get(mod) {
+            Ok(m) -> {
+              case m.contents {
+                module.EntryMod(_) ->
+                  Error(EntryModAsLib(
+                    "Attempting to use an entry module as library",
+                    line,
+                    col,
+                  ))
+                module.SourceMod(fns) -> {
+                  case fns |> dict.get(fn_name) {
+                    Ok(#(param_types, _, return_type)) -> {
+                      let name = alias <> "." <> fn_name
+                      case list.length(args) == list.length(param_types) {
+                        True -> {
+                          let res =
+                            args
+                            |> list.zip(param_types)
+                            |> list.try_each(fn(x) {
+                              use t <- result.try(check_expr(
+                                x.0,
+                                env,
+                                funcs,
+                                cur_mod,
+                                modules,
+                              ))
+                              case
+                                t,
+                                x.1.annotation |> parser.type_annotation_to_type
+                              {
+                                types.FloatType, types.IntType ->
+                                  Error(IncorrectArgType(
+                                    "Incorrect argument type for "
+                                      <> x.1.name
+                                      <> ": expected "
+                                      <> x.1.annotation
+                                    |> parser.type_annotation_to_string
+                                      <> ", got "
+                                      <> t |> types.type_to_string,
+                                    line,
+                                    col,
+                                  ))
+                                types.BoolType, types.BoolType -> Ok(Nil)
+                                types.StringType, types.StringType -> Ok(Nil)
+                                _, types.StringType ->
+                                  Error(IncorrectArgType(
+                                    "Incorrect argument type for "
+                                      <> x.1.name
+                                      <> ": expected "
+                                      <> x.1.annotation
+                                    |> parser.type_annotation_to_string
+                                      <> ", got "
+                                      <> t |> types.type_to_string,
+                                    line,
+                                    col,
+                                  ))
+                                _, types.BoolType ->
+                                  Error(IncorrectArgType(
+                                    "Incorrect argument type for "
+                                      <> x.1.name
+                                      <> ": expected "
+                                      <> x.1.annotation
+                                    |> parser.type_annotation_to_string
+                                      <> ", got "
+                                      <> t |> types.type_to_string,
+                                    line,
+                                    col,
+                                  ))
+                                _, _ -> Ok(Nil)
+                              }
+                            })
+                          case res {
+                            Ok(_) -> {
+                              case return_type {
+                                types.None ->
+                                  Error(RecursionNeedsReturnType(
+                                    "Function "
+                                      <> name
+                                      <> " calls itself, so it needs to be annotated with a return type (fn[...] -> Type)",
+                                    line,
+                                    col,
+                                  ))
+                                types.Some(tp) -> Ok(tp)
+                              }
+                            }
+                            Error(e) -> Error(e)
+                          }
+                        }
+                        False ->
+                          Error(IncorrectArity(
+                            "Incorrect arity when calling "
+                              <> name
+                              <> ": expected "
+                              <> int.to_string(list.length(param_types))
+                              <> " arguments, got "
+                              <> int.to_string(list.length(args)),
+                            line,
+                            col,
+                          ))
+                      }
+                    }
+                    Error(_) ->
+                      Error(UnboundVariable(
+                        "Unbound function: " <> alias <> "." <> fn_name,
+                        line,
+                        col,
+                      ))
+                  }
+                }
+                module.StdMod(builtin) -> {
+                  case builtin {
+                    std.StdString(fns) -> {
+                      case fns |> dict.get(fn_name) {
+                        Ok(f) -> {
+                          let #(param_types, return_type) = f.definition
+                          let name = alias <> "." <> fn_name
+                          case list.length(args) == list.length(param_types) {
+                            True -> {
+                              let res =
+                                args
+                                |> list.zip(param_types)
+                                |> list.try_each(fn(x) {
+                                  use t <- result.try(check_expr(
+                                    x.0,
+                                    env,
+                                    funcs,
+                                    cur_mod,
+                                    modules,
+                                  ))
+                                  case
+                                    t,
+                                    x.1.annotation
+                                    |> parser.type_annotation_to_type
+                                  {
+                                    types.FloatType, types.IntType ->
+                                      Error(IncorrectArgType(
+                                        "Incorrect argument type for "
+                                          <> x.1.name
+                                          <> ": expected "
+                                          <> x.1.annotation
+                                        |> parser.type_annotation_to_string
+                                          <> ", got "
+                                          <> t |> types.type_to_string,
+                                        line,
+                                        col,
+                                      ))
+                                    types.BoolType, types.BoolType -> Ok(Nil)
+                                    types.StringType, types.StringType ->
+                                      Ok(Nil)
+                                    _, types.StringType ->
+                                      Error(IncorrectArgType(
+                                        "Incorrect argument type for "
+                                          <> x.1.name
+                                          <> ": expected "
+                                          <> x.1.annotation
+                                        |> parser.type_annotation_to_string
+                                          <> ", got "
+                                          <> t |> types.type_to_string,
+                                        line,
+                                        col,
+                                      ))
+                                    _, types.BoolType ->
+                                      Error(IncorrectArgType(
+                                        "Incorrect argument type for "
+                                          <> x.1.name
+                                          <> ": expected "
+                                          <> x.1.annotation
+                                        |> parser.type_annotation_to_string
+                                          <> ", got "
+                                          <> t |> types.type_to_string,
+                                        line,
+                                        col,
+                                      ))
+                                    _, _ -> Ok(Nil)
+                                  }
+                                })
+                              case res {
+                                Ok(_) -> {
+                                  case return_type {
+                                    types.None ->
+                                      Error(RecursionNeedsReturnType(
+                                        "Function "
+                                          <> name
+                                          <> " calls itself, so it needs to be annotated with a return type (fn[...] -> Type)",
+                                        line,
+                                        col,
+                                      ))
+                                    types.Some(tp) -> Ok(tp)
+                                  }
+                                }
+                                Error(e) -> Error(e)
+                              }
+                            }
+                            False ->
+                              Error(IncorrectArity(
+                                "Incorrect arity when calling "
+                                  <> name
+                                  <> ": expected "
+                                  <> int.to_string(list.length(param_types))
+                                  <> " arguments, got "
+                                  <> int.to_string(list.length(args)),
+                                line,
+                                col,
+                              ))
+                          }
+                        }
+                        Error(_) ->
+                          Error(UnboundVariable(
+                            "Unbound function: " <> alias <> "." <> fn_name,
+                            line,
+                            col,
+                          ))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            Error(_) ->
+              Error(ModuleNotFound(
+                "The module related to "
+                  <> alias
+                  <> " has not been found among the dependencies of the current program",
+                line,
+                col,
+              ))
+          }
+        }
+        Error(_) ->
+          Error(ModuleNotFound(
+            "Module "
+              <> alias
+              <> " is not currently imported or not aliased correctly",
+            line,
+            col,
+          ))
+      }
+    }
     parser.Call(name, args, line, col) -> {
       case dict.get(funcs, name) {
         Ok(#(param_types, return_type)) -> {
@@ -438,7 +702,13 @@ pub fn check_expr(
                 args
                 |> list.zip(param_types)
                 |> list.try_each(fn(x) {
-                  use t <- result.try(check_expr(x.0, env, funcs))
+                  use t <- result.try(check_expr(
+                    x.0,
+                    env,
+                    funcs,
+                    cur_mod,
+                    modules,
+                  ))
                   case t, x.1.annotation |> parser.type_annotation_to_type {
                     types.FloatType, types.IntType ->
                       Error(IncorrectArgType(
@@ -530,9 +800,11 @@ pub fn check_block(
   final: parser.Expr,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(types.ToyType, CheckerError) {
   case lets {
-    [] -> check_expr(final, env, funcs)
+    [] -> check_expr(final, env, funcs, cur_mod, modules)
     [first, ..rest] -> {
       let assert parser.Let(name, expr, line, col) = first
         as "Function body can only contain variable declarations, not function definitions"
@@ -544,9 +816,9 @@ pub fn check_block(
             col,
           ))
         False -> {
-          use t <- result.try(check_expr(expr, env, funcs))
+          use t <- result.try(check_expr(expr, env, funcs, cur_mod, modules))
           let env = dict.insert(env, name, t)
-          check_block(rest, final, env, funcs)
+          check_block(rest, final, env, funcs, cur_mod, modules)
         }
       }
     }
@@ -557,10 +829,12 @@ pub fn check_stmt(
   stmt: parser.Stmt,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(#(Env, Functions), CheckerError) {
   case stmt {
     parser.ExprStmt(e) -> {
-      use _ <- result.try(check_expr(e, env, funcs))
+      use _ <- result.try(check_expr(e, env, funcs, cur_mod, modules))
       Ok(#(env, funcs))
     }
     parser.Let(name, e, line, col) -> {
@@ -576,7 +850,7 @@ pub fn check_stmt(
         Error(_) -> {
           case dict.get(funcs, name) {
             Error(_) -> {
-              use t <- result.try(check_expr(e, env, funcs))
+              use t <- result.try(check_expr(e, env, funcs, cur_mod, modules))
               let env = env |> dict.insert(name, t)
               Ok(#(env, funcs))
             }
@@ -592,6 +866,7 @@ pub fn check_stmt(
         }
       }
     }
+    parser.ImportDecl(_, _, _, _) -> Ok(#(env, funcs))
     parser.FuncDef(name, params, body, annotation, line, col) -> {
       case
         result.is_ok(dict.get(funcs, name)) || result.is_ok(dict.get(env, name))
@@ -629,6 +904,8 @@ pub fn check_stmt(
                 body.final,
                 inner_env,
                 inner_funcs,
+                cur_mod,
+                modules,
               ))
               case
                 types.is_some(annotation)
@@ -665,12 +942,20 @@ pub fn check_program(
   stmts: List(parser.Stmt),
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(Nil, CheckerError) {
   case stmts {
     [] -> Ok(Nil)
     [first, ..rest] -> {
-      use #(env, funcs) <- result.try(check_stmt(first, env, funcs))
-      check_program(rest, env, funcs)
+      use #(env, funcs) <- result.try(check_stmt(
+        first,
+        env,
+        funcs,
+        cur_mod,
+        modules,
+      ))
+      check_program(rest, env, funcs, cur_mod, modules)
     }
   }
 }

@@ -131,6 +131,12 @@ pub type TokenKind {
   Case
   /// `->` symbol used in pattern matching
   Arrow
+  /// `import` for import declaration
+  Import
+  /// `as` for import aliasing
+  AsImport
+  /// `.` for import strings
+  Dot
 }
 
 pub fn to_string(kind: TokenKind) -> String {
@@ -168,6 +174,9 @@ pub fn to_string(kind: TokenKind) -> String {
     Case -> "case"
     Arrow -> "->"
     Str(s) -> s
+    Import -> "import"
+    AsImport -> "as"
+    Dot -> "."
   }
 }
 
@@ -352,7 +361,7 @@ pub fn scan(
               ))
           }
         }
-        "+" | "%" | "(" | ")" | ":" | "{" | "}" | "," | "[" | "]" -> {
+        "+" | "%" | "(" | ")" | ":" | "{" | "}" | "," | "[" | "]" | "." -> {
           let token = case first {
             "+" -> Token(kind: Plus, line: line, col: col)
             "%" -> Token(kind: Percent, line: line, col: col)
@@ -363,6 +372,7 @@ pub fn scan(
             "}" -> Token(kind: RBrace, line: line, col: col)
             "[" -> Token(kind: LSquare, line: line, col: col)
             "]" -> Token(kind: RSquare, line: line, col: col)
+            "." -> Token(kind: Dot, line: line, col: col)
             _ -> Token(kind: RParen, line: line, col: col)
           }
           let tokens = [token, ..tokens]
@@ -433,6 +443,20 @@ pub fn read_word(
           ))
         ["c", "a", "s", "e"] ->
           Ok(#(Token(kind: Case, line: line, col: col), rest, list.length(word)))
+        ["i", "m", "p", "o", "r", "t"] -> {
+          Ok(#(
+            Token(kind: Import, line: line, col: col),
+            rest,
+            list.length(word),
+          ))
+        }
+        ["a", "s"] -> {
+          Ok(#(
+            Token(kind: AsImport, line: line, col: col),
+            rest,
+            list.length(word),
+          ))
+        }
         _ ->
           Ok(#(
             Token(kind: Ident(word |> string.concat), line: line, col: col),

@@ -14,7 +14,7 @@
   </style>
 </head>
 <body>
-  <h1>ToyLang playground (v0.3.0)</h1>
+  <h1>ToyLang playground (v0.4.0-alpha)</h1>
 
   <textarea id="code" spellcheck="false"></textarea>
   <button id="run">Run</button>
@@ -78,6 +78,7 @@
         }
         </pre>
         <li>Each line that does not contain a variable declaration gets printed (<code>let x = 5</code> prints nothing, but, if followed by <code>x</code>, your code prints <code>5</code>)</li>
+        <li><a href="https://github.com/AstraBert/toylang/blob/main/stdlib/REFERENCE.md">Standard-library</a> utilities can be imported with statements such as `import std.string as strings` (aliasing is mandatory). Only modules can be imported (not functions belonging to those modules) and modules can only contain functions or other imports (importing other ToyLang files is possible, but not in this playground)</li>
     </ul>
     <p>Find the language source on <a href="https://github.com/AstraBert/toylang">GitHub</a></p>
     <p>Side note: ToyLang is built with <a href="https://gleam.run">Gleam</a>, and compiles to both an Erlang script and JavaScript, that's why it runs in the browser :)</p>
@@ -94,10 +95,13 @@
 
     const { Ok, List$Empty$const: EmptyList } = await import(`${PKG}/gleam.mjs`);
     const dict = await import(`${PKG}/../gleam_stdlib/gleam/dict.mjs`);
+    const list = await import(`${PKG}/../gleam_stdlib/gleam/list.mjs`);
     const lexer = await import(`${PKG}/toylang/lexer.mjs`);
     const parser = await import(`${PKG}/toylang/parser.mjs`);
     const checker = await import(`${PKG}/toylang/checker.mjs`);
+    const webImporter = await import(`${PKG}/toylang/web_importer.mjs`);
     const interpreter = await import(`${PKG}/toylang/interpreter.mjs`);
+    const module = await import(`${PKG}/toylang/module.mjs`);
 
     const codeEl = document.getElementById("code");
     const outEl = document.getElementById("output");
@@ -125,7 +129,43 @@
         return show("Unexpected empty tokens list", true);
       }
 
-      const checkRes = checker.check_program(exprRes[0], dict.new$(), dict.new$());
+      const statements = exprRes[0];
+      const imports = list.filter(
+        statements,
+        (stmt) => stmt instanceof parser.ImportDecl,
+      );
+
+      const unsupportedImport = imports.toArray().find(
+        (decl) => !decl[0].startsWith("std."),
+      );
+      if (unsupportedImport) {
+        return show(
+          `Import Error: project modules are not available in the playground (${unsupportedImport[0]})`,
+          true,
+        );
+      }
+
+      const importRes = webImporter.load_imports(imports);
+      if (!(importRes instanceof Ok)) {
+        return show(`Import Error: ${importRes[0].message}`, true);
+      }
+
+      const [aliases, importedModules] = importRes[0];
+      const entryId = new module.Path("<playground>");
+      const currentModule = new module.Module(
+        entryId,
+        new module.EntryMod(statements),
+        aliases,
+      );
+      const modules = dict.insert(importedModules, entryId, currentModule);
+
+      const checkRes = checker.check_program(
+        statements,
+        dict.new$(),
+        dict.new$(),
+        currentModule,
+        modules,
+      );
       if (!(checkRes instanceof Ok)) {
         const e = checkRes[0];
         const message = checker.get_error_message(e);
@@ -133,7 +173,14 @@
         return show(`Checking Error: ${message} (line: ${positions[0]}, col: ${positions[1]})`, true);
       }
 
-      const evalRes = interpreter.eval_program(exprRes[0], dict.new$(), dict.new$(), EmptyList);
+      const evalRes = interpreter.eval_program(
+        statements,
+        dict.new$(),
+        dict.new$(),
+        currentModule,
+        modules,
+        EmptyList,
+      );
       if (!(evalRes instanceof Ok)) {
         return show(`Eval error: ${evalRes[0].message}`, true);
       }

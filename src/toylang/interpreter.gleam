@@ -5,7 +5,9 @@ import gleam/int
 import gleam/list
 import gleam/order
 import gleam/result
+import toylang/module
 import toylang/parser
+import toylang/std
 import toylang/types
 
 /// Value of a ToyLang expression,
@@ -22,6 +24,9 @@ pub type Env =
 
 pub type Functions =
   dict.Dict(String, #(List(parser.FunctionParam), parser.FunctionBody))
+
+pub type Modules =
+  dict.Dict(module.ModuleId, module.Module)
 
 pub type EvalError {
   EvalError(message: String)
@@ -42,6 +47,24 @@ pub fn to_string(val: RunValue) -> String {
     FloatValue(f) -> float.to_string(f)
     BoolValue(b) -> bool.to_string(b)
     StringValue(s) -> s
+  }
+}
+
+pub fn to_std_value(val: RunValue) -> std.StdValue {
+  case val {
+    IntValue(v) -> std.NumInt(v)
+    FloatValue(v) -> std.NumFloat(v)
+    BoolValue(v) -> std.Boolean(v)
+    StringValue(v) -> std.Str(v)
+  }
+}
+
+pub fn from_std_value(val: std.StdValue) -> RunValue {
+  case val {
+    std.NumInt(v) -> IntValue(v)
+    std.NumFloat(v) -> FloatValue(v)
+    std.Boolean(v) -> BoolValue(v)
+    std.Str(v) -> StringValue(v)
   }
 }
 
@@ -317,6 +340,8 @@ pub fn match_clause_and_return_value(
   value: RunValue,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(RunValue, EvalError) {
   case clauses {
     [] ->
@@ -331,10 +356,20 @@ pub fn match_clause_and_return_value(
                 first.body.final,
                 env,
                 funcs,
+                cur_mod,
+                modules,
               ))
               Ok(val)
             }
-            False -> match_clause_and_return_value(rest, value, env, funcs)
+            False ->
+              match_clause_and_return_value(
+                rest,
+                value,
+                env,
+                funcs,
+                cur_mod,
+                modules,
+              )
           }
         }
         parser.IntPat(p) -> {
@@ -345,10 +380,20 @@ pub fn match_clause_and_return_value(
                 first.body.final,
                 env,
                 funcs,
+                cur_mod,
+                modules,
               ))
               Ok(val)
             }
-            False -> match_clause_and_return_value(rest, value, env, funcs)
+            False ->
+              match_clause_and_return_value(
+                rest,
+                value,
+                env,
+                funcs,
+                cur_mod,
+                modules,
+              )
           }
         }
         parser.BoolPat(p) -> {
@@ -359,10 +404,20 @@ pub fn match_clause_and_return_value(
                 first.body.final,
                 env,
                 funcs,
+                cur_mod,
+                modules,
               ))
               Ok(val)
             }
-            False -> match_clause_and_return_value(rest, value, env, funcs)
+            False ->
+              match_clause_and_return_value(
+                rest,
+                value,
+                env,
+                funcs,
+                cur_mod,
+                modules,
+              )
           }
         }
         parser.WildPat -> {
@@ -371,6 +426,8 @@ pub fn match_clause_and_return_value(
             first.body.final,
             env,
             funcs,
+            cur_mod,
+            modules,
           ))
           Ok(val)
         }
@@ -381,6 +438,8 @@ pub fn match_clause_and_return_value(
             first.body.final,
             arm_env,
             funcs,
+            cur_mod,
+            modules,
           ))
           Ok(val)
         }
@@ -393,6 +452,8 @@ pub fn eval(
   expr: parser.Expr,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(RunValue, EvalError) {
   case expr {
     parser.Var(name, line, col) -> {
@@ -415,7 +476,7 @@ pub fn eval(
     parser.BoolLit(b) -> Ok(BoolValue(b))
     parser.StringLit(s) -> Ok(StringValue(s))
     parser.Neg(inner) -> {
-      use v <- result.try(eval(inner, env, funcs))
+      use v <- result.try(eval(inner, env, funcs, cur_mod, modules))
       case v {
         IntValue(n) -> Ok(IntValue(-n))
         FloatValue(f) -> Ok(FloatValue(float.negate(f)))
@@ -426,25 +487,168 @@ pub fn eval(
       }
     }
     parser.BinOp(op, left, right) -> {
-      use l <- result.try(eval(left, env, funcs))
-      use r <- result.try(eval(right, env, funcs))
+      use l <- result.try(eval(left, env, funcs, cur_mod, modules))
+      use r <- result.try(eval(right, env, funcs, cur_mod, modules))
       apply(op, l, r)
     }
     parser.Case(subject, clauses, _, _) -> {
-      use sval <- result.try(eval(subject, env, funcs))
+      use sval <- result.try(eval(subject, env, funcs, cur_mod, modules))
       use val <- result.try(match_clause_and_return_value(
         clauses,
         sval,
         env,
         funcs,
+        cur_mod,
+        modules,
       ))
       Ok(val)
+    }
+    parser.QualifiedCall(alias, fn_name, args, line, col) -> {
+      case cur_mod.imports |> dict.get(alias) {
+        Ok(mod) -> {
+          case modules |> dict.get(mod) {
+            Ok(d) -> {
+              case d.contents {
+                module.EntryMod(_) ->
+                  panic as "This code path should be guaranteed unreachable by the checker"
+                module.SourceMod(fns) -> {
+                  case fns |> dict.get(fn_name) {
+                    Ok(#(params, fn_body, _)) -> {
+                      use evaluated <- result.try(
+                        args
+                        |> list.try_map(fn(x) {
+                          eval(x, env, funcs, cur_mod, modules)
+                        }),
+                      )
+                      use converted <- result.try(
+                        evaluated
+                        |> list.zip(params)
+                        |> list.try_map(fn(x) {
+                          case
+                            x.0 |> to_type,
+                            x.1.annotation |> parser.type_annotation_to_type
+                          {
+                            types.IntType, types.FloatType ->
+                              Ok(cast_to_float(x.0))
+                            types.BoolType, types.BoolType -> Ok(x.0)
+                            types.BoolType, _ | _, types.BoolType ->
+                              Error(EvalError(
+                                "Expected "
+                                <> x.1.name
+                                <> " to be a Bool, found "
+                                <> x.0 |> to_type |> types.type_to_string,
+                              ))
+                            _, _ -> Ok(x.0)
+                          }
+                        }),
+                      )
+                      let inner_env: Env =
+                        dict.from_list(
+                          converted
+                          |> list.zip(params)
+                          |> list.map(fn(x) { #(x.1.name, x.0) }),
+                        )
+                      eval_block(
+                        fn_body.lets,
+                        fn_body.final,
+                        inner_env,
+                        funcs,
+                        d,
+                        modules,
+                      )
+                    }
+                    Error(_) ->
+                      Error(EvalError(
+                        "Undefined function "
+                        <> alias
+                        <> "."
+                        <> fn_name
+                        <> " at line "
+                        <> int.to_string(line)
+                        <> " (col "
+                        <> int.to_string(col)
+                        <> ")",
+                      ))
+                  }
+                }
+                module.StdMod(builtin) -> {
+                  case builtin {
+                    std.StdString(fns) -> {
+                      case fns |> dict.get(fn_name) {
+                        Ok(f) -> {
+                          let #(params, _) = f.definition
+                          let fun = f.interpreted
+                          use evaluated <- result.try(
+                            args
+                            |> list.try_map(fn(x) {
+                              eval(x, env, funcs, cur_mod, modules)
+                            }),
+                          )
+                          use converted <- result.try(
+                            evaluated
+                            |> list.zip(params)
+                            |> list.try_map(fn(x) {
+                              case
+                                x.0 |> to_type,
+                                x.1.annotation |> parser.type_annotation_to_type
+                              {
+                                types.IntType, types.FloatType ->
+                                  Ok(cast_to_float(x.0))
+                                types.BoolType, types.BoolType -> Ok(x.0)
+                                types.BoolType, _ | _, types.BoolType ->
+                                  Error(EvalError(
+                                    "Expected "
+                                    <> x.1.name
+                                    <> " to be a Bool, found "
+                                    <> x.0 |> to_type |> types.type_to_string,
+                                  ))
+                                _, _ -> Ok(x.0)
+                              }
+                            }),
+                          )
+                          use res <- result.try(
+                            fun(converted |> list.map(to_std_value))
+                            |> result.map_error(fn(x) {
+                              EvalError(message: x.message)
+                            }),
+                          )
+                          Ok(res |> from_std_value)
+                        }
+                        Error(_) ->
+                          Error(EvalError(
+                            "Undefined function "
+                            <> alias
+                            <> "."
+                            <> fn_name
+                            <> " at line "
+                            <> int.to_string(line)
+                            <> " (col "
+                            <> int.to_string(col)
+                            <> ")",
+                          ))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            Error(_) ->
+              Error(EvalError(
+                "Module alias: "
+                <> alias
+                <> " does not have any exported members",
+              ))
+          }
+        }
+        Error(_) -> Error(EvalError("Unknown module alias: " <> alias))
+      }
     }
     parser.Call(name, args, line, col) -> {
       case dict.get(funcs, name) {
         Ok(#(params, fn_body)) -> {
           use evaluated <- result.try(
-            args |> list.try_map(fn(x) { eval(x, env, funcs) }),
+            args
+            |> list.try_map(fn(x) { eval(x, env, funcs, cur_mod, modules) }),
           )
           use converted <- result.try(
             evaluated
@@ -473,7 +677,14 @@ pub fn eval(
               |> list.zip(params)
               |> list.map(fn(x) { #(x.1.name, x.0) }),
             )
-          eval_block(fn_body.lets, fn_body.final, inner_env, funcs)
+          eval_block(
+            fn_body.lets,
+            fn_body.final,
+            inner_env,
+            funcs,
+            cur_mod,
+            modules,
+          )
         }
         Error(_) ->
           Error(EvalError(
@@ -495,14 +706,16 @@ fn eval_block(
   final: parser.Expr,
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
 ) -> Result(RunValue, EvalError) {
   case lets {
-    [] -> eval(final, env, funcs)
+    [] -> eval(final, env, funcs, cur_mod, modules)
     [first, ..rest] -> {
       let assert parser.Let(name, expr, _, _) = first
-      use v <- result.try(eval(expr, env, funcs))
+      use v <- result.try(eval(expr, env, funcs, cur_mod, modules))
       let env = dict.insert(env, name, v)
-      eval_block(rest, final, env, funcs)
+      eval_block(rest, final, env, funcs, cur_mod, modules)
     }
   }
 }
@@ -511,6 +724,8 @@ pub fn eval_program(
   exprs: List(parser.Stmt),
   env: Env,
   funcs: Functions,
+  cur_mod: module.Module,
+  modules: Modules,
   values: List(RunValue),
 ) -> Result(List(RunValue), EvalError) {
   case exprs {
@@ -518,18 +733,21 @@ pub fn eval_program(
     [first, ..rest] -> {
       case first {
         parser.ExprStmt(e) -> {
-          use val <- result.try(eval(e, env, funcs))
+          use val <- result.try(eval(e, env, funcs, cur_mod, modules))
           let values = [val, ..values]
-          eval_program(rest, env, funcs, values)
+          eval_program(rest, env, funcs, cur_mod, modules, values)
         }
         parser.Let(name, e, _, _) -> {
-          use val <- result.try(eval(e, env, funcs))
+          use val <- result.try(eval(e, env, funcs, cur_mod, modules))
           let env = dict.insert(env, name, val)
-          eval_program(rest, env, funcs, values)
+          eval_program(rest, env, funcs, cur_mod, modules, values)
         }
         parser.FuncDef(name, params, body, _, _, _) -> {
           let funcs = dict.insert(funcs, name, #(params, body))
-          eval_program(rest, env, funcs, values)
+          eval_program(rest, env, funcs, cur_mod, modules, values)
+        }
+        parser.ImportDecl(_, _, _, _) -> {
+          eval_program(rest, env, funcs, cur_mod, modules, values)
         }
       }
     }

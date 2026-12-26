@@ -1,0 +1,11 @@
+import strings as str
+
+let test1 = str.starts_with["hello", "he"]
+let test2 = str.ends_with["hello", "llo"]
+let test3 = str.starts_with["hello", "ha"]
+let test4 = str.ends_with["hello", "lly"]
+
+test1
+test2
+test3
+test4

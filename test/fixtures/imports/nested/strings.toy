@@ -1,0 +1,5 @@
+import std.string as stdstring
+
+let length = fn[value: String] -> Int {
+  stdstring.length[value]
+}

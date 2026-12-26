@@ -34,3 +34,10 @@ pub fn is_some(o: Option(inner)) -> Bool {
     None -> False
   }
 }
+
+pub fn unwrap_or(o: Option(inner), default: inner) -> inner {
+  case o {
+    Some(s) -> s
+    None -> default
+  }
+}
