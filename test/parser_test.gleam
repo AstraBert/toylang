@@ -2,7 +2,7 @@ import toylang/lexer
 import toylang/parser.{
   Add, BinOp, BoolAnn, BoolLit, Call, Div, EqEq, ExprStmt, FloatAnn, FloatLit,
   FloorDiv, FuncDef, FunctionBody, FunctionParam, Gt, GtEq, IntAnn, IntLit, Let,
-  Lt, LtEq, Mod, Mul, Neg, NotEq, Pow, Sub, Var,
+  Lt, LtEq, Mod, Mul, Neg, NotEq, Pow, QualifiedCall, Sub, Var,
 }
 import toylang/types
 
@@ -808,4 +808,22 @@ pub fn string_parameter_and_return_annotations_parse_test() {
       _,
     ),
   ] = parse("let echo = fn[text: String] -> String { text }")
+}
+
+pub fn import_alias_and_qualified_call_parse_test() {
+  let assert [
+    parser.ImportDecl("std.string", "string", _, _),
+    ExprStmt(QualifiedCall(
+      "string",
+      "length",
+      [parser.StringLit("hello")],
+      _,
+      _,
+    )),
+  ] = parse("import std.string as string\nstring.length[\"hello\"]")
+}
+
+pub fn import_can_be_final_statement_without_newline_test() {
+  let assert [parser.ImportDecl("std.string", "string", _, _)] =
+    parse("import std.string as string")
 }

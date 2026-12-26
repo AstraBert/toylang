@@ -141,7 +141,7 @@ pub fn parse_import(
 ) -> Result(#(Stmt, List(lexer.Token)), ParseError) {
   case tokens {
     [] -> Error(Empty)
-    [lexer.Token(kind: lexer.Newline, line: l, col: c), ..rest] -> {
+    [lexer.Token(kind: lexer.Newline, line: l, col: c), ..] -> {
       case import_str {
         "" ->
           Error(Parsing(message: "Import statement is empty", line: l, col: c))
@@ -157,7 +157,7 @@ pub fn parse_import(
                       l,
                       c,
                     ),
-                    rest,
+                    tokens,
                   ))
                 False ->
                   Error(Parsing(
@@ -188,11 +188,7 @@ pub fn parse_import(
     [lexer.Token(kind: lexer.AsImport, line: _, col: _), ..rest] -> {
       case rest {
         [] -> Error(Empty)
-        [
-          lexer.Token(kind: lexer.Ident(a), line: _, col: _),
-          lexer.Token(kind: lexer.Newline, line: l, col: c),
-          ..more
-        ] ->
+        [lexer.Token(kind: lexer.Ident(a), line: l, col: c), ..more] ->
           case import_str {
             "" ->
               Error(Parsing(
@@ -293,6 +289,7 @@ pub fn parse_atom(
             [
               lexer.Token(kind: lexer.Dot, line: _, col: _),
               lexer.Token(kind: lexer.Ident(f), line: _, col: _),
+              lexer.Token(kind: lexer.LSquare, line: _, col: _),
               ..other
             ] -> {
               use #(args, more, line, col) <- result.try(

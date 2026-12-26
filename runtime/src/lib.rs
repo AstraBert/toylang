@@ -59,6 +59,67 @@ pub extern "C" fn tl_concat(left: *const c_char, right: *const c_char) -> *mut c
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn tl_string_length(l: *const c_char) -> i64 {
+    // safety: ToyLang compiler always
+    // ensures valid UTF-8 bytes, NUL-terminated
+    let cs = unsafe { CStr::from_ptr(l) };
+    // safety: unwrap here is justified
+    // by the above
+    let s = cs.to_str().unwrap();
+    let count = s.chars().count() as i64;
+    count
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tl_string_index(l: *const c_char, i: i64) -> *mut c_char {
+    // safety: ToyLang compiler always
+    // ensures valid UTF-8 bytes, NUL-terminated
+    let cs = unsafe { CStr::from_ptr(l) };
+    // safety: unwrap here is justified
+    // by the above
+    let s = cs.to_str().unwrap();
+    let c = s.chars().nth(i as usize);
+    match c {
+        None => {
+            eprintln!("error: index {i} not accessible for the provided string");
+            std::process::exit(1);
+        }
+        Some(r) => {
+            let mut buf = [0u8; 4];
+            let cstring = CString::new(r.encode_utf8(&mut buf) as &str).unwrap();
+
+            let ptr: *mut c_char = cstring.into_raw();
+            ptr
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tl_string_slice(l: *const c_char, from: i64, to: i64) -> *mut c_char {
+    // safety: ToyLang compiler always
+    // ensures valid UTF-8 bytes, NUL-terminated
+    let cs = unsafe { CStr::from_ptr(l) };
+    // safety: unwrap here is justified
+    // by the above
+    let s = cs.to_str().unwrap();
+    let v: Vec<char> = s.chars().collect();
+    let c = v.get(from as usize..to as usize);
+    match c {
+        None => {
+            eprintln!("error: slice {from}-{to} not accessible for the provided string");
+            std::process::exit(1);
+        }
+        Some(r) => {
+            let st: String = r.iter().collect();
+            let cstring = CString::new(st).unwrap();
+
+            let ptr: *mut c_char = cstring.into_raw();
+            ptr
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn tl_div(a: f64, b: f64) -> f64 {
     if b == 0.0 {
         eprintln!("error: Division by zero");

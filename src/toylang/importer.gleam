@@ -216,17 +216,28 @@ pub fn load_module(
                 active_stack,
                 dict.new(),
               ))
-              let funcs =
-                parsed
-                |> list.filter(fn(x) { !is_import(x) })
-                |> list.map(fn(x) {
-                  let assert parser.FuncDef(name, params, body, rettype, _, _) =
-                    x
-                  #(name, #(params, body, rettype))
-                })
-                |> dict.from_list
-              let module =
-                Module(id: id, contents: SourceMod(funcs), imports: aliases)
+              let contents = case kind {
+                Entry -> module.EntryMod(parsed)
+                Lib -> {
+                  let funcs =
+                    parsed
+                    |> list.filter(fn(x) { !is_import(x) })
+                    |> list.map(fn(x) {
+                      let assert parser.FuncDef(
+                        name,
+                        params,
+                        body,
+                        rettype,
+                        _,
+                        _,
+                      ) = x
+                      #(name, #(params, body, rettype))
+                    })
+                    |> dict.from_list
+                  SourceMod(funcs)
+                }
+              }
+              let module = Module(id: id, contents: contents, imports: aliases)
               let modules = newstate.modules |> dict.insert(id, module)
               let status = newstate.status |> dict.insert(id, Loaded)
               let state = LoaderState(status: status, modules: modules)

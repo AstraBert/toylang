@@ -1,8 +1,11 @@
 import gleam/dict
 import gleam/float
+import simplifile
 import toylang/checker
+import toylang/importer
 import toylang/interpreter.{BoolValue, FloatValue, IntValue, StringValue}
 import toylang/lexer
+import toylang/module
 import toylang/parser
 
 // ---------- helpers (the only place that knows your function names) ----------
@@ -15,12 +18,20 @@ fn run(source: String) -> List(interpreter.RunValue) {
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
   let funcs: checker.Functions = dict.new()
-  let assert Ok(_) = checker.check_program(stmts, env, funcs)
+  let id = module.Path("test")
+  let cur_mod: module.Module =
+    module.Module(
+      id: id,
+      contents: module.SourceMod(dict.new()),
+      imports: dict.new(),
+    )
+  let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
+  let assert Ok(_) = checker.check_program(stmts, env, funcs, cur_mod, modules)
   let var_env: interpreter.Env = dict.new()
   let vals: List(interpreter.RunValue) = []
   let func_env: interpreter.Functions = dict.new()
   let assert Ok(values) =
-    interpreter.eval_program(stmts, var_env, func_env, vals)
+    interpreter.eval_program(stmts, var_env, func_env, cur_mod, modules, vals)
   values
 }
 
@@ -36,14 +47,49 @@ fn is_error(source: String) -> Bool {
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
   let funcs: checker.Functions = dict.new()
-  let assert Ok(_) = checker.check_program(stmts, env, funcs)
+  let id = module.Path("test")
+  let cur_mod: module.Module =
+    module.Module(
+      id: id,
+      contents: module.SourceMod(dict.new()),
+      imports: dict.new(),
+    )
+  let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
+  let assert Ok(_) = checker.check_program(stmts, env, funcs, cur_mod, modules)
   let var_env: interpreter.Env = dict.new()
   let vals: List(interpreter.RunValue) = []
   let func_env: interpreter.Functions = dict.new()
-  case interpreter.eval_program(stmts, var_env, func_env, vals) {
+  case
+    interpreter.eval_program(stmts, var_env, func_env, cur_mod, modules, vals)
+  {
     Ok(_) -> False
     Error(_) -> True
   }
+}
+
+fn run_imported_file(path: String) -> List(interpreter.RunValue) {
+  let assert Ok(source) = simplifile.read(path)
+  let assert Ok(tokens) = lexer.lex(source)
+  let assert Ok(stmts) = parser.parse_program(tokens, [])
+  let assert Ok(program) = importer.load_program(path)
+  let assert Ok(cur_mod) = dict.get(program.modules, program.entry_id)
+  let env: checker.Env = dict.new()
+  let funcs: checker.Functions = dict.new()
+  let assert Ok(_) =
+    checker.check_program(stmts, env, funcs, cur_mod, program.modules)
+  let var_env: interpreter.Env = dict.new()
+  let func_env: interpreter.Functions = dict.new()
+  let values: List(interpreter.RunValue) = []
+  let assert Ok(result) =
+    interpreter.eval_program(
+      stmts,
+      var_env,
+      func_env,
+      cur_mod,
+      program.modules,
+      values,
+    )
+  result
 }
 
 // For floats that can't be compared exactly.
@@ -684,4 +730,14 @@ pub fn string_function_argument_and_return_test() {
       "let echo = fn[text: String] -> String { text }\necho[\"hello\"]",
     )
     == StringValue("hello")
+}
+
+pub fn imported_std_string_functions_run_through_qualified_calls_test() {
+  assert run_imported_file("test/fixtures/imports/std_strings.toy")
+    == [IntValue(4), StringValue("f"), StringValue("af")]
+}
+
+pub fn imported_function_uses_its_own_import_aliases_test() {
+  assert run_imported_file("test/fixtures/imports/nested_std_main.toy")
+    == [IntValue(3)]
 }

@@ -3,9 +3,9 @@ import gleam/result
 import gleam/string
 import gleeunit
 import toylang/lexer.{
-  Arrow, Boolean, Case, EOF, Eq, EqEq, FloatNum, Gt, GtEq, Ident, IntNum, LParen,
-  Let, Lt, LtEq, Minus, Newline, NotEq, Percent, Plus, RParen, Slash, SlashSlash,
-  Star, StarStar,
+  Arrow, AsImport, Boolean, Case, Dot, EOF, Eq, EqEq, FloatNum, Gt, GtEq, Ident,
+  Import, IntNum, LParen, Let, Lt, LtEq, Minus, Newline, NotEq, Percent, Plus,
+  RParen, Slash, SlashSlash, Star, StarStar,
 }
 
 pub fn main() -> Nil {
@@ -171,6 +171,19 @@ pub fn addition_test() {
 pub fn all_single_char_tokens_test() {
   assert kinds("+ - * / % ( )")
     == [Plus, Minus, Star, Slash, Percent, LParen, RParen, EOF]
+}
+
+pub fn import_keywords_and_module_separator_test() {
+  assert kinds("import std.string as string")
+    == [
+      Import,
+      Ident("std"),
+      Dot,
+      Ident("string"),
+      AsImport,
+      Ident("string"),
+      EOF,
+    ]
 }
 
 // ---------- two-character operators ----------
@@ -391,11 +404,10 @@ pub fn trailing_dot_before_operator_test() {
   assert error_position("5.+3") == #(1, 2)
 }
 
-pub fn leading_dot_is_error_test() {
-  assert error_position(".5") == #(1, 1)
+pub fn leading_dot_is_a_module_separator_token_test() {
+  assert kinds(".5") == [Dot, IntNum(5), EOF]
 }
 
-pub fn second_dot_is_error_test() {
-  // "1.2.3": 1.2 is fine, the second dot is unexpected at col 4
-  assert error_position("1.2.3") == #(1, 4)
+pub fn dot_after_a_float_is_a_module_separator_token_test() {
+  assert kinds("1.2.3") == [FloatNum(1.2), Dot, IntNum(3), EOF]
 }

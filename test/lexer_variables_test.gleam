@@ -1,6 +1,6 @@
 import gleam/list
 import toylang/lexer.{
-  Colon, Comma, EOF, Eq, FloatNum, Fn, Ident, IntNum, LBrace, LSquare, Let,
+  Colon, Comma, Dot, EOF, Eq, FloatNum, Fn, Ident, IntNum, LBrace, LSquare, Let,
   Newline, Plus, RBrace, RSquare, Star, StarStar,
 }
 
@@ -181,9 +181,8 @@ pub fn non_ascii_letter_is_rejected_test() {
   assert error_position("let é = 1") == #(1, 5)
 }
 
-pub fn dot_after_a_name_is_an_error_test() {
-  // "x.5": the name is fine, the dot at col 2 is unexpected
-  assert error_position("x.5") == #(1, 2)
+pub fn dot_after_a_name_is_a_module_separator_token_test() {
+  assert kinds("x.5") == [Ident("x"), Dot, IntNum(5), EOF]
 }
 
 // ---------- functions ----------

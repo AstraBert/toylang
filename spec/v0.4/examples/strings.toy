@@ -1,0 +1,14 @@
+import std.string as stdstring
+
+let starts_with = fn[value: String, start: String] -> Bool {
+    let l = stdstring.length[start]
+    let s = stdstring.slice[value, 0, l]
+    s == start
+}
+
+let ends_with = fn[value: String, end: String] -> Bool {
+    let l = stdstring.length[end]
+    let m = stdstring.length[value]
+    let s = stdstring.slice[value, m - l, m]
+    s == end
+}

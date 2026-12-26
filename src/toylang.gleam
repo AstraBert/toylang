@@ -5,13 +5,14 @@ import gleam/io
 import gleam/list
 import simplifile
 import toylang/checker
+import toylang/importer
 
 import toylang/compiler
 import toylang/interpreter
 import toylang/lexer
 import toylang/parser
 
-const version: String = "0.3.0"
+const version: String = "0.4.0-alpha"
 
 pub fn main() -> Nil {
   let args = argv.load()
@@ -37,6 +38,17 @@ pub fn main() -> Nil {
       }
     }
     [first, second, ..rest] -> {
+      let program = case importer.load_program(second) {
+        Ok(p) -> p
+        Error(e) -> {
+          let msg =
+            "Error while resolving the program's dependency graph: "
+            <> e.message
+          panic as msg
+        }
+      }
+      let assert Ok(cur_mod) = program.modules |> dict.get(program.entry_id)
+        as "Entry module is not present in the resolve modules"
       let res = simplifile.read(second)
       case res {
         Error(e) -> {
@@ -78,7 +90,13 @@ pub fn main() -> Nil {
                   case first {
                     "run" -> {
                       let _ = case
-                        checker.check_program(exprs, dict.new(), dict.new())
+                        checker.check_program(
+                          exprs,
+                          dict.new(),
+                          dict.new(),
+                          cur_mod,
+                          program.modules,
+                        )
                       {
                         Ok(_) -> Nil
                         Error(e) -> {
@@ -96,7 +114,14 @@ pub fn main() -> Nil {
                       let funcs: interpreter.Functions = dict.new()
                       let vals: List(interpreter.RunValue) = []
                       let int_res =
-                        interpreter.eval_program(exprs, env, funcs, vals)
+                        interpreter.eval_program(
+                          exprs,
+                          env,
+                          funcs,
+                          cur_mod,
+                          program.modules,
+                          vals,
+                        )
                       case int_res {
                         Error(e) -> {
                           io.println_error("Eval error: " <> e.message)
@@ -111,7 +136,13 @@ pub fn main() -> Nil {
                     }
                     "build" -> {
                       let _ = case
-                        checker.check_program(exprs, dict.new(), dict.new())
+                        checker.check_program(
+                          exprs,
+                          dict.new(),
+                          dict.new(),
+                          cur_mod,
+                          program.modules,
+                        )
                       {
                         Ok(_) -> Nil
                         Error(e) -> {

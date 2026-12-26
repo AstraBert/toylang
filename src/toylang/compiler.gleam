@@ -531,6 +531,8 @@ pub fn compile_expr(
           ))
       }
     }
+    parser.QualifiedCall(_, _, _, _, _) ->
+      panic as "Compiled ToyLang does not support module imports yet"
     parser.Var(name, line, col) -> {
       case dict.get(var_env, name) {
         Ok(#(temp, tp)) -> {
@@ -906,6 +908,8 @@ fn compile_program_to_lines(
             func_env,
           )
         }
+        parser.ImportDecl(_, _, _, _) ->
+          panic as "Compiled ToyLang does not support module imports yet"
         parser.Let(name, e, _, _) -> {
           // no print line for variable declarations
           use #(expr_lines, dt_lines, t, ty, n1, data_n1) <- result.try(

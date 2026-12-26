@@ -19,6 +19,7 @@ pub type ModuleContents {
       ),
     ),
   )
+  EntryMod(List(parser.Stmt))
   StdMod(std.BuiltinModule)
 }
 

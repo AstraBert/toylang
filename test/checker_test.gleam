@@ -2,6 +2,7 @@ import gleam/dict
 import gleam/string
 import toylang/checker
 import toylang/lexer
+import toylang/module
 import toylang/parser
 
 // ---------- helpers (the only place that knows your function names) ----------
@@ -12,7 +13,15 @@ fn check(source: String) -> Result(Nil, checker.CheckerError) {
   let assert Ok(stmts) = parser.parse_program(tokens, [])
   let env: checker.Env = dict.new()
   let funcs: checker.Functions = dict.new()
-  checker.check_program(stmts, env, funcs)
+  let id = module.Path("test")
+  let cur_mod: module.Module =
+    module.Module(
+      id: id,
+      contents: module.SourceMod(dict.new()),
+      imports: dict.new(),
+    )
+  let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
+  checker.check_program(stmts, env, funcs, cur_mod, modules)
 }
 
 fn is_ok(source: String) -> Bool {
