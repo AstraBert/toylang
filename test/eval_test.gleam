@@ -22,8 +22,9 @@ fn run(source: String) -> List(interpreter.RunValue) {
   let cur_mod: module.Module =
     module.Module(
       id: id,
-      contents: module.SourceMod(dict.new()),
+      contents: module.SourceMod(dict.new(), #([], [])),
       imports: dict.new(),
+      digest: module.get_module_digest("test"),
     )
   let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
   let assert Ok(_) = checker.check_program(stmts, env, funcs, cur_mod, modules)
@@ -51,8 +52,9 @@ fn is_error(source: String) -> Bool {
   let cur_mod: module.Module =
     module.Module(
       id: id,
-      contents: module.SourceMod(dict.new()),
+      contents: module.SourceMod(dict.new(), #([], [])),
       imports: dict.new(),
+      digest: module.get_module_digest("test"),
     )
   let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
   let assert Ok(_) = checker.check_program(stmts, env, funcs, cur_mod, modules)
@@ -71,7 +73,7 @@ fn run_imported_file(path: String) -> List(interpreter.RunValue) {
   let assert Ok(source) = simplifile.read(path)
   let assert Ok(tokens) = lexer.lex(source)
   let assert Ok(stmts) = parser.parse_program(tokens, [])
-  let assert Ok(program) = importer.load_program(path)
+  let assert Ok(program) = importer.load_program(path, False)
   let assert Ok(cur_mod) = dict.get(program.modules, program.entry_id)
   let env: checker.Env = dict.new()
   let funcs: checker.Functions = dict.new()
@@ -740,4 +742,9 @@ pub fn imported_std_string_functions_run_through_qualified_calls_test() {
 pub fn imported_function_uses_its_own_import_aliases_test() {
   assert run_imported_file("test/fixtures/imports/nested_std_main.toy")
     == [IntValue(3)]
+}
+
+pub fn imported_function_can_call_functions_in_its_own_module_test() {
+  assert run_imported_file("test/fixtures/imports/local_calls_main.toy")
+    == [IntValue(8)]
 }

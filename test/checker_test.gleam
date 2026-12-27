@@ -17,8 +17,9 @@ fn check(source: String) -> Result(Nil, checker.CheckerError) {
   let cur_mod: module.Module =
     module.Module(
       id: id,
-      contents: module.SourceMod(dict.new()),
+      contents: module.SourceMod(dict.new(), #([], [])),
       imports: dict.new(),
+      digest: module.get_module_digest("test"),
     )
   let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
   checker.check_program(stmts, env, funcs, cur_mod, modules)

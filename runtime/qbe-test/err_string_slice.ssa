@@ -1,0 +1,12 @@
+# 99
+data $text = { b 97, b 195, b 169, b 0 }
+
+export function w $main() {
+@start
+    %text =l copy $text
+    %sentinel =l copy 99
+    call $tl_print_int(l %sentinel)
+    %invalid =l call $tl_string_slice(l %text, l 0, l 3)
+    call $tl_print_string(l %invalid)
+    ret 0
+}

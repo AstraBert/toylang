@@ -1,0 +1,6 @@
+import math.helpers as math
+
+math.double[2]
+math.quadruple[4]
+math.sqrt[9]
+math.length_sqrt["hello!"]

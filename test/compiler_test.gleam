@@ -6,6 +6,7 @@ import toylang/compiler
 import toylang/lexer
 import toylang/module
 import toylang/parser
+import toylang/types
 
 // ---------- helpers (the only place that knows your function names) ----------
 
@@ -21,13 +22,124 @@ fn compile(source: String) -> String {
   let cur_mod: module.Module =
     module.Module(
       id: id,
-      contents: module.SourceMod(dict.new()),
+      contents: module.SourceMod(dict.new(), #([], [])),
       imports: dict.new(),
+      digest: module.get_module_digest("test"),
     )
   let modules: checker.Modules = dict.from_list([#(id, cur_mod)])
+  let compiler_modules: compiler.Modules =
+    dict.from_list([#(id, #(cur_mod, False))])
   let assert Ok(_) = checker.check_program(stmts, env, funcs, cur_mod, modules)
-  let assert Ok(compiled) = compiler.compile_program(stmts)
+  let assert Ok(compiled) =
+    compiler.compile_program(stmts, cur_mod, compiler_modules)
   compiled
+}
+
+fn int_function(
+  params: List(parser.FunctionParam),
+) -> #(
+  List(parser.FunctionParam),
+  parser.FunctionBody,
+  types.Option(types.ToyType),
+) {
+  #(
+    params,
+    parser.FunctionBody([], parser.IntLit(1)),
+    types.Some(types.IntType),
+  )
+}
+
+fn compiler_import_context() -> #(
+  module.Module,
+  compiler.Modules,
+  module.ModuleId,
+  module.ModuleId,
+) {
+  let entry_id = module.Path("test/main.toy")
+  let first_id = module.Path("test/first.toy")
+  let second_id = module.Path("test/second.toy")
+  let first_defs =
+    dict.from_list([
+      #("wrap", int_function([parser.FunctionParam("value", parser.IntAnn)])),
+      #("left", int_function([])),
+      #("right", int_function([])),
+    ])
+  let second_defs = dict.from_list([#("get", int_function([]))])
+  let first_module =
+    module.Module(
+      id: first_id,
+      contents: module.SourceMod(
+        first_defs,
+        #(["data $first_module = { b 1 }"], ["function w $first_module() {}"]),
+      ),
+      imports: dict.new(),
+      digest: module.get_module_digest("test/first.toy"),
+    )
+  let second_module =
+    module.Module(
+      id: second_id,
+      contents: module.SourceMod(
+        second_defs,
+        #(["data $second_module = { b 2 }"], ["function w $second_module() {}"]),
+      ),
+      imports: dict.new(),
+      digest: module.get_module_digest("test/second.toy"),
+    )
+  let entry_module =
+    module.Module(
+      id: entry_id,
+      contents: module.EntryMod([]),
+      imports: dict.from_list([#("first", first_id), #("second", second_id)]),
+      digest: module.get_module_digest("test/main.toy"),
+    )
+  let modules: compiler.Modules =
+    dict.from_list([
+      #(entry_id, #(entry_module, False)),
+      #(first_id, #(first_module, False)),
+      #(second_id, #(second_module, False)),
+    ])
+  #(entry_module, modules, first_id, second_id)
+}
+
+pub fn qualified_call_returns_updated_modules_after_compiling_arguments_test() {
+  let #(cur_mod, modules, first_id, second_id) = compiler_import_context()
+  let expr =
+    parser.QualifiedCall(
+      "first",
+      "wrap",
+      [parser.QualifiedCall("second", "get", [], 1, 1)],
+      1,
+      1,
+    )
+  let assert Ok(#(_, data_lines, function_lines, _, _, _, _, updated_modules)) =
+    compiler.compile_expr(expr, 0, 0, dict.new(), dict.new(), cur_mod, modules)
+  assert data_lines
+    == [
+      "data $second_module = { b 2 }",
+      "data $first_module = { b 1 }",
+    ]
+  assert function_lines
+    == [
+      "function w $second_module() {}",
+      "function w $first_module() {}",
+    ]
+  let assert Ok(#(_, True)) = dict.get(updated_modules, first_id)
+  let assert Ok(#(_, True)) = dict.get(updated_modules, second_id)
+}
+
+pub fn repeated_calls_emit_a_module_only_once_test() {
+  let #(cur_mod, modules, first_id, _) = compiler_import_context()
+  let expr =
+    parser.BinOp(
+      parser.Add,
+      parser.QualifiedCall("first", "left", [], 1, 1),
+      parser.QualifiedCall("first", "right", [], 1, 1),
+    )
+  let assert Ok(#(_, data_lines, function_lines, _, _, _, _, updated_modules)) =
+    compiler.compile_expr(expr, 0, 0, dict.new(), dict.new(), cur_mod, modules)
+  assert data_lines == ["data $first_module = { b 1 }"]
+  assert function_lines == ["function w $first_module() {}"]
+  let assert Ok(#(_, True)) = dict.get(updated_modules, first_id)
 }
 
 // Split into lines, trim each one and drop blank lines, so the tests don't

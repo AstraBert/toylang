@@ -1,0 +1,22 @@
+# 4
+# 0
+# 1
+data $cafe = { b 99, b 97, b 102, b 195, b 169, b 0 }
+data $empty = { b 0 }
+data $crab = { b 240, b 159, b 166, b 128, b 0 }
+
+export function w $main() {
+@start
+    %cafe =l copy $cafe
+    %cafe_length =l call $tl_string_length(l %cafe)
+    call $tl_print_int(l %cafe_length)
+
+    %empty =l copy $empty
+    %empty_length =l call $tl_string_length(l %empty)
+    call $tl_print_int(l %empty_length)
+
+    %crab =l copy $crab
+    %crab_length =l call $tl_string_length(l %crab)
+    call $tl_print_int(l %crab_length)
+    ret 0
+}

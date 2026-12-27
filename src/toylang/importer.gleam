@@ -5,6 +5,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import simplifile
+import toylang/compiler
 import toylang/lexer
 import toylang/module.{
   type Module, type ModuleId, type ModuleKind, type ModuleStatus, Entry, Lib,
@@ -91,6 +92,7 @@ pub fn load_imports(
   state: LoaderState,
   active_stack: List(ModuleId),
   aliases: dict.Dict(String, ModuleId),
+  compile: Bool,
 ) -> Result(#(dict.Dict(String, ModuleId), LoaderState), ImportError) {
   case declarations {
     [] -> Ok(#(aliases, state))
@@ -133,9 +135,10 @@ pub fn load_imports(
             root,
             state,
             active_stack,
+            compile,
           ))
           let aliases = aliases |> dict.insert(alias, child_id)
-          load_imports(rest, root, new_state, active_stack, aliases)
+          load_imports(rest, root, new_state, active_stack, aliases, compile)
         }
       }
     }
@@ -148,6 +151,7 @@ pub fn load_module(
   root: String,
   state: LoaderState,
   active_stack: List(ModuleId),
+  compile: Bool,
 ) -> Result(#(ModuleId, LoaderState), ImportError) {
   case state.status |> dict.get(id) {
     Error(_) -> {
@@ -160,7 +164,12 @@ pub fn load_module(
             |> result.map_error(fn(x) { ImportError(message: x) }),
           )
           let module =
-            Module(id: id, contents: StdMod(mod), imports: dict.new())
+            Module(
+              id: id,
+              contents: StdMod(mod),
+              imports: dict.new(),
+              digest: module.get_module_digest(p),
+            )
           let modules = state.modules |> dict.insert(id, module)
           let status = state.status |> dict.insert(id, Loaded)
           let state = LoaderState(status: status, modules: modules)
@@ -215,7 +224,9 @@ pub fn load_module(
                 state,
                 active_stack,
                 dict.new(),
+                compile,
               ))
+              let module_digest = module.get_module_digest(p)
               let contents = case kind {
                 Entry -> module.EntryMod(parsed)
                 Lib -> {
@@ -234,10 +245,72 @@ pub fn load_module(
                       #(name, #(params, body, rettype))
                     })
                     |> dict.from_list
-                  SourceMod(funcs)
+                  let assert Ok(compiled) = case compile {
+                    False -> Ok(#([], []))
+                    True -> {
+                      use #(_, func_lines, data_lines, _) <- result.try(
+                        compiler.compile_program_to_lines(
+                          parsed |> list.filter(fn(x) { !is_import(x) }),
+                          [],
+                          [],
+                          [],
+                          0,
+                          0,
+                          dict.new(),
+                          dict.new(),
+                          Module(
+                            id: id,
+                            contents: module.EntryMod(parsed),
+                            imports: aliases,
+                            digest: module_digest,
+                          ),
+                          newstate.modules
+                            |> dict.map_values(fn(_, x) { #(x, False) }),
+                        )
+                        |> result.map_error(fn(x) {
+                          ImportError(message: x.message)
+                        }),
+                      )
+                      let func_lines =
+                        func_lines
+                        |> list.map(fn(line) {
+                          case line |> string.contains("$f") {
+                            True ->
+                              line
+                              |> string.replace("$f", "$f_" <> module_digest)
+                            False -> line
+                          }
+                        })
+                      let data_lines =
+                        data_lines
+                        |> list.map(fn(line) {
+                          case
+                            line |> string.starts_with("data")
+                            && line |> string.contains("$string")
+                          {
+                            True ->
+                              line
+                              |> string.replace(
+                                "$string",
+                                "$string_" <> module_digest <> "_",
+                              )
+                            False -> line
+                          }
+                        })
+
+                      Ok(#(data_lines, func_lines))
+                    }
+                  }
+                  SourceMod(defs: funcs, compiled: compiled)
                 }
               }
-              let module = Module(id: id, contents: contents, imports: aliases)
+              let module =
+                Module(
+                  id: id,
+                  contents: contents,
+                  imports: aliases,
+                  digest: module_digest,
+                )
               let modules = newstate.modules |> dict.insert(id, module)
               let status = newstate.status |> dict.insert(id, Loaded)
               let state = LoaderState(status: status, modules: modules)
@@ -272,7 +345,10 @@ pub fn load_module(
   }
 }
 
-pub fn load_program(entry_file: String) -> Result(LoadedProgram, ImportError) {
+pub fn load_program(
+  entry_file: String,
+  compile: Bool,
+) -> Result(LoadedProgram, ImportError) {
   use entry_id <- result.try(
     simplifile.resolve(entry_file)
     |> result.map_error(fn(x) {
@@ -281,8 +357,13 @@ pub fn load_program(entry_file: String) -> Result(LoadedProgram, ImportError) {
   )
   let root = entry_id |> filepath.directory_name
   let state = LoaderState(status: dict.new(), modules: dict.new())
-  use #(_, state) <- result.try(
-    load_module(Path(entry_id), Entry, root, state, []),
-  )
+  use #(_, state) <- result.try(load_module(
+    Path(entry_id),
+    Entry,
+    root,
+    state,
+    [],
+    compile,
+  ))
   Ok(LoadedProgram(entry_id: Path(entry_id), modules: state.modules))
 }

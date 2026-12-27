@@ -17,7 +17,7 @@ pub fn loading_std_import_builds_alias_and_module_maps_test() {
   let assert Ok(module_id) = dict.get(aliases, "strings")
   assert module_id == module.Std("std.string")
   let assert Ok(imported_module) = dict.get(modules, module_id)
-  let assert module.Module(_, module.StdMod(_), _) = imported_module
+  let assert module.Module(_, module.StdMod(_), _, _) = imported_module
 }
 
 pub fn rejecting_non_std_import_returns_error_test() {

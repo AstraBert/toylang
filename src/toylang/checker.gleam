@@ -464,7 +464,7 @@ pub fn check_expr(
                     line,
                     col,
                   ))
-                module.SourceMod(fns) -> {
+                module.SourceMod(defs: fns, compiled: _) -> {
                   case fns |> dict.get(fn_name) {
                     Ok(#(param_types, _, return_type)) -> {
                       let name = alias <> "." <> fn_name
