@@ -38,7 +38,7 @@ pub fn main() -> Nil {
       }
     }
     [first, second, ..rest] -> {
-      let program = case importer.load_program(second) {
+      let program = case importer.load_program(second, first == "build") {
         Ok(p) -> p
         Error(e) -> {
           let msg =
@@ -156,7 +156,13 @@ pub fn main() -> Nil {
                           panic as msg
                         }
                       }
-                      let compiled = compiler.compile_program(exprs)
+                      let compiled =
+                        compiler.compile_program(
+                          exprs,
+                          cur_mod,
+                          program.modules
+                            |> dict.map_values(fn(_, x) { #(x, False) }),
+                        )
                       case compiled {
                         Ok(s) -> {
                           let out_file = case list.first(rest) {

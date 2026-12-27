@@ -1,0 +1,18 @@
+#> é🦀
+#> 
+#> aé🦀z
+data $text = { b 97, b 195, b 169, b 240, b 159, b 166, b 128, b 122, b 0 }
+
+export function w $main() {
+@start
+    %text =l copy $text
+    %middle =l call $tl_string_slice(l %text, l 1, l 3)
+    call $tl_print_string(l %middle)
+
+    %empty =l call $tl_string_slice(l %text, l 2, l 2)
+    call $tl_print_string(l %empty)
+
+    %all =l call $tl_string_slice(l %text, l 0, l 4)
+    call $tl_print_string(l %all)
+    ret 0
+}

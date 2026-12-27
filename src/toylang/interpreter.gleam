@@ -511,7 +511,7 @@ pub fn eval(
               case d.contents {
                 module.EntryMod(_) ->
                   panic as "This code path should be guaranteed unreachable by the checker"
-                module.SourceMod(fns) -> {
+                module.SourceMod(defs: fns, compiled: _) -> {
                   case fns |> dict.get(fn_name) {
                     Ok(#(params, fn_body, _)) -> {
                       use evaluated <- result.try(
@@ -548,11 +548,17 @@ pub fn eval(
                           |> list.zip(params)
                           |> list.map(fn(x) { #(x.1.name, x.0) }),
                         )
+                      let module_funcs =
+                        fns
+                        |> dict.map_values(fn(_, def) {
+                          let #(params, body, _) = def
+                          #(params, body)
+                        })
                       eval_block(
                         fn_body.lets,
                         fn_body.final,
                         inner_env,
-                        funcs,
+                        module_funcs,
                         d,
                         modules,
                       )

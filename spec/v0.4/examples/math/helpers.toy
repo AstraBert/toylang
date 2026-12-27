@@ -1,0 +1,9 @@
+import std.string as strings
+
+let double = fn[x: Float] -> Float { x * 2 }
+let quadruple = fn[x: Float] -> Float { double[double[x]] }
+let sqrt = fn[x: Float] -> Float { x ** 0.5 }
+let length_sqrt = fn[s: String] -> Float {
+    let l = strings.length[s]
+    sqrt[l]
+}

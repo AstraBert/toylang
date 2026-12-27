@@ -1,0 +1,16 @@
+#> c
+#> é
+#> 🦀
+data $text = { b 99, b 97, b 102, b 195, b 169, b 32, b 240, b 159, b 166, b 128, b 0 }
+
+export function w $main() {
+@start
+    %text =l copy $text
+    %first =l call $tl_string_index(l %text, l 0)
+    call $tl_print_string(l %first)
+    %accent =l call $tl_string_index(l %text, l 3)
+    call $tl_print_string(l %accent)
+    %crab =l call $tl_string_index(l %text, l 5)
+    call $tl_print_string(l %crab)
+    ret 0
+}

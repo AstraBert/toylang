@@ -66,7 +66,12 @@ fn load_imports_inner(
           )
           let id = Std(module_id)
           let module =
-            Module(id: id, contents: StdMod(builtin), imports: dict.new())
+            Module(
+              id: id,
+              contents: StdMod(builtin),
+              imports: dict.new(),
+              digest: module.get_module_digest(module_id),
+            )
           load_imports_inner(
             rest,
             dict.insert(aliases, alias, id),
